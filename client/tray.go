@@ -18,7 +18,17 @@ import (
 //go:embed tray_icon.png
 var trayIcon []byte
 
-var openSettings = mygo.NewEvent[bool]("ui:open-settings")
+// openSettings is what the UI does for the tray's Settings item, nil until it registers.
+var openSettings atomic.Pointer[func()]
+
+// OnOpenSettings registers what the tray's Settings item does besides showing the window.
+func (Service) OnOpenSettings(fn func()) { openSettings.Store(&fn) }
+
+func showSettings() {
+	if fn := openSettings.Load(); fn != nil {
+		(*fn)()
+	}
+}
 
 // trayChanged wakes the tray refresh. One pending signal is enough, and the sender may hold desktop's lock.
 var trayChanged = make(chan struct{}, 1)
@@ -191,9 +201,7 @@ func startTray(win *mygo.Window) {
 		{Label: "Open", Click: click(open)},
 		{Label: "Settings", Click: click(func() {
 			open()
-			if err := openSettings.Emit(win, true); err != nil {
-				log.Print("tray: ", err)
-			}
+			showSettings()
 		})},
 		mygo.Separator(),
 		{Label: "Pause All", Click: click(func() { c.setAll(true) })},

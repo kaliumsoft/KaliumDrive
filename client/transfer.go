@@ -98,7 +98,8 @@ type pendingDownload struct {
 }
 
 // fetchRemote writes the file's bytes to dst and returns the date the server has for it, zero when it sends none.
-func fetchRemote(parent context.Context, c *http.Client, a Account, pwd []byte, remote, etag string, dst io.Writer, progress func(int64, int64, bool)) (time.Time, error) {
+// With part, dst continues that partial download: only the rest is asked for, and part is reset when the server sends all.
+func fetchRemote(parent context.Context, c *http.Client, a Account, pwd []byte, remote, etag string, dst io.Writer, part *partial, progress func(int64, int64, bool)) (time.Time, error) {
 	ctx, touch, done := stallGuard(parent)
 	defer done()
 	req, e := http.NewRequestWithContext(ctx, http.MethodGet, remote, nil)
@@ -109,19 +110,57 @@ func fetchRemote(parent context.Context, c *http.Client, a Account, pwd []byte, 
 	if etag != "" {
 		req.Header.Set("If-Match", etag)
 	}
+	if part != nil {
+		req.Header.Set("Accept-Encoding", "identity") // offsets count the bytes of the file itself
+		if part.offset > 0 {
+			req.Header.Set("Range", fmt.Sprintf("bytes=%d-", part.offset))
+			req.Header.Set("If-Range", etag)
+		}
+	}
 	res, e := c.Do(req)
 	if e != nil {
 		return time.Time{}, stalled(e, parent, ctx)
 	}
 	defer res.Body.Close()
+	if part != nil && (res.StatusCode == http.StatusPreconditionFailed || res.StatusCode == http.StatusNotFound) {
+		part.keep = false
+	}
 	if res.StatusCode == http.StatusPreconditionFailed {
 		return time.Time{}, errPrecondition
+	}
+	if part != nil && res.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		return time.Time{}, errNoResume
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		return time.Time{}, statusError("GET", remote, res)
 	}
 	reader := &progressReader{r: netReader{res.Body, remote}, total: res.ContentLength, cb: progress, touch: func() { touch(stallTimeout) }}
+	if part != nil {
+		if encoding := res.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
+			part.keep = false
+			return time.Time{}, errNoResume
+		}
+		switch {
+		case res.StatusCode == http.StatusOK:
+			if part.offset > 0 { // the whole file again
+				if e := part.reset(); e != nil {
+					return time.Time{}, e
+				}
+			}
+		case res.StatusCode == http.StatusPartialContent && part.offset > 0 && res.Header.Get("ETag") == etag &&
+			res.Header.Get("Content-Range") == fmt.Sprintf("bytes %d-%d/%d", part.offset, part.size-1, part.size):
+			reader.n, reader.total = part.offset, part.size
+		default:
+			part.keep = false
+			return time.Time{}, errNoResume
+		}
+		part.keep = res.Header.Get("ETag") == etag
+	}
 	_, e = io.Copy(dst, reader)
+	var local *os.PathError
+	if part != nil && errors.As(e, &local) {
+		part.keep = false
+	}
 	if progress != nil {
 		progress(reader.n, reader.total, true)
 	}
@@ -171,10 +210,20 @@ var renameMu sync.Mutex
 // happens only if local still matches it; otherwise the temp file is dropped and errLocalChanged
 // returned, leaving both versions intact (local on disk, remote on the server).
 // The file gets the server's date and keeps the permissions of the file it replaces.
-// It returns the hash of the bytes received.
-func download(ctx context.Context, c *http.Client, a Account, pwd []byte, remote, local, etag string, before *fileSnap, progress func(int64, int64, bool)) (fileStat, error) {
+// It returns the hash of the bytes received. A large file continues where an earlier attempt stopped, see fetchPartial.
+func download(ctx context.Context, c *http.Client, a Account, pwd []byte, r remoteFile, local string, before *fileSnap, progress func(int64, int64, bool)) (fileStat, error) {
 	if e := os.MkdirAll(filepath.Dir(local), 0700); e != nil {
 		return fileStat{}, e
+	}
+	if canResume(r) {
+		name, modified, sum, e := fetchPartial(ctx, c, a, pwd, r, filepath.Dir(local), progress)
+		if e == nil {
+			defer os.Remove(name)
+			return replaceLocal(ctx, name, local, modified, sum, before)
+		}
+		if !errors.Is(e, errNoResume) {
+			return fileStat{}, e
+		}
 	}
 	f, e := os.CreateTemp(filepath.Dir(local), tempPrefix+"*")
 	if e != nil {
@@ -183,7 +232,7 @@ func download(ctx context.Context, c *http.Client, a Account, pwd []byte, remote
 	name := f.Name()
 	defer os.Remove(name)
 	digest := sha256.New()
-	modified, e := fetchRemote(ctx, c, a, pwd, remote, etag, io.MultiWriter(f, digest), progress)
+	modified, e := fetchRemote(ctx, c, a, pwd, r.URL, r.ETag, io.MultiWriter(f, digest), nil, progress)
 	if e == nil {
 		e = f.Sync()
 	}
@@ -194,6 +243,11 @@ func download(ctx context.Context, c *http.Client, a Account, pwd []byte, remote
 	if ce != nil {
 		return fileStat{}, ce
 	}
+	return replaceLocal(ctx, name, local, modified, hex.EncodeToString(digest.Sum(nil)), before)
+}
+
+// replaceLocal is the last step of download: the complete temp file name takes the place of local.
+func replaceLocal(ctx context.Context, name, local string, modified time.Time, sum string, before *fileSnap) (fileStat, error) {
 	if ctx.Err() != nil {
 		return fileStat{}, ctx.Err()
 	}
@@ -224,7 +278,7 @@ func download(ctx context.Context, c *http.Client, a Account, pwd []byte, remote
 	if err != nil {
 		err = fmt.Errorf("replace local file with download: %w", err)
 	}
-	return fileStat{info.Size(), info.ModTime().UnixNano(), hex.EncodeToString(digest.Sum(nil))}, err
+	return fileStat{info.Size(), info.ModTime().UnixNano(), sum}, err
 }
 
 // errHashOutdated means the file no longer has the hash that was announced for it.
@@ -260,6 +314,12 @@ func put(parent context.Context, c *http.Client, a Account, pwd []byte, remote, 
 	// An empty body has no last bytes to hold back.
 	if info.Size() == 0 && sum != "" && sum != emptyHash {
 		return "", fileStat{}, errHashOutdated
+	}
+	if info.Size() > chunkThreshold && sum != "" {
+		newETag, sent, e := putChunked(parent, c, a, pwd, remote, etag, sum, f, info, progress)
+		if !errors.Is(e, errNoChunks) {
+			return newETag, sent, e
+		}
 	}
 	ctx, touch, done := stallGuard(parent)
 	defer done()

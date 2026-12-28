@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/ebitengine/purego v0.11.1
-	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/egoist/mygo v1.0.0-beta.17
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.49.0
 	golang.org/x/text v0.43.0
@@ -14,6 +14,7 @@ require (
 require (
 	github.com/cloudflare/circl v1.6.3 // indirect
 	github.com/dustin/go-humanize v1.1.0 // indirect
+	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect

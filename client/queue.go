@@ -1,10 +1,12 @@
 package client
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -14,7 +16,6 @@ import (
 type syncJob struct {
 	mapping       Mapping
 	account       Account
-	server        string
 	cancel        context.CancelFunc
 	done          chan struct{} // closed when the run has returned
 	missingAction string
@@ -36,6 +37,9 @@ type QueueState struct {
 	Jobs     map[string]SyncUpdate `json:"jobs"`
 	Watchers map[string]string     `json:"watchers"` // status line of the watchers that still read their folder or wait to check it
 	Planned  map[string]bool       `json:"planned"`  // folders with changes that a delayed sync will look at
+	Note     string                `json:"note"`     // the last message of the sync, about any folder
+	NoteBad  bool                  `json:"noteBad"`  // and it reports a failure
+	Download string                `json:"download"` // the tag of the update being downloaded
 }
 
 type syncQueue struct {
@@ -91,7 +95,8 @@ func (Service) SetTrayHide(enabled bool) error {
 func (Service) Queue() QueueState {
 	desktop.Lock()
 	defer desktop.Unlock()
-	state := QueueState{Parallel: desktop.parallel, CPULevel: desktop.cpuLevel, Waiting: []string{}, Jobs: make(map[string]SyncUpdate), Watchers: map[string]string{}, Planned: map[string]bool{}}
+	state := QueueState{Parallel: desktop.parallel, CPULevel: desktop.cpuLevel, Waiting: []string{}, Jobs: make(map[string]SyncUpdate), Watchers: map[string]string{}, Planned: map[string]bool{}, Download: downloadingUpdate()}
+	state.Note, state.NoteBad = SyncUpdates.last()
 	for _, job := range desktop.waiting {
 		state.Waiting = append(state.Waiting, job.mapping.ID)
 	}
@@ -175,10 +180,6 @@ func (q *syncQueue) enqueueChoice(ctx context.Context, id, action string, quick 
 		if !ok {
 			return nil, fmt.Errorf("mapping %s has no account", m.ID)
 		}
-		u, err := url.Parse(a.Server)
-		if err != nil {
-			return nil, err
-		}
 		// A request for a complete run always wins over one for a quick run.
 		if job := q.running[m.ID]; job != nil {
 			job.againQuick = quick && (!job.again || job.againQuick)
@@ -186,7 +187,7 @@ func (q *syncQueue) enqueueChoice(ctx context.Context, id, action string, quick 
 		} else if i := slices.IndexFunc(q.waiting, func(j *syncJob) bool { return j.mapping.ID == m.ID }); i >= 0 {
 			q.waiting[i].quick = q.waiting[i].quick && quick
 		} else {
-			q.waiting = append(q.waiting, &syncJob{mapping: m, account: a, server: strings.ToLower(u.Host), missingAction: action, quick: quick})
+			q.waiting = append(q.waiting, &syncJob{mapping: m, account: a, missingAction: action, quick: quick})
 			q.status[m.ID] = SyncUpdate{m.ID, "waiting", "Waiting"}
 		}
 		results = append(results, SyncResult{m.ID, q.status[m.ID].Message})
@@ -195,21 +196,61 @@ func (q *syncQueue) enqueueChoice(ctx context.Context, id, action string, quick 
 	return results, nil
 }
 
-// The first waiting job whose server is free can run.
-func (q *syncQueue) next() int {
-	if !q.parallel && len(q.running) > 0 {
+// MaxFoldersPerServer bounds the folders of one server that sync at once. Each of them sends up to listWorkers or
+// downloadWorkers requests at a time.
+const MaxFoldersPerServer = 3
+
+// nextRunnable is the first of the waiting folders that may start while the running ones sync, or -1. The desktop
+// queue and the command line both follow it. Without parallel, one folder syncs at a time. With it, folders sync
+// together, except those that share files, and at most MaxFoldersPerServer of one server.
+func nextRunnable(parallel bool, waiting, running []Mapping) int {
+	if !parallel && len(running) > 0 {
 		return -1
 	}
 outer:
-	for i, job := range q.waiting {
-		for _, active := range q.running {
-			if active.server == job.server {
+	for i, m := range waiting {
+		host, folder := remotePlace(m.Remote)
+		sameServer := 0
+		for _, active := range running {
+			if m.ID == active.ID || overlapsAny(m.Local, []string{active.Local}) {
 				continue outer
 			}
+			if otherHost, other := remotePlace(active.Remote); otherHost == host {
+				sameServer++
+				if strings.HasPrefix(folder, other) || strings.HasPrefix(other, folder) {
+					continue outer
+				}
+			}
 		}
-		return i
+		if sameServer < MaxFoldersPerServer {
+			return i
+		}
 	}
 	return -1
+}
+
+// remotePlace splits the address of a server folder for comparison: the host without a default port, and the path
+// with a slash at both ends, so that a prefix is a parent folder. Case is ignored, as some servers ignore it.
+func remotePlace(remote string) (host, folder string) {
+	u, err := url.Parse(remote)
+	if err != nil {
+		return "", "/" // overlaps everything of its kind
+	}
+	host = strings.ToLower(u.Host)
+	host = strings.TrimSuffix(strings.TrimSuffix(host, ":443"), ":80")
+	return host, strings.TrimSuffix(foldName(path.Clean("/"+u.Path)), "/") + "/"
+}
+
+func (q *syncQueue) next() int {
+	waiting := make([]Mapping, len(q.waiting))
+	for i, job := range q.waiting {
+		waiting[i] = job.mapping
+	}
+	running := make([]Mapping, 0, len(q.running))
+	for _, job := range q.running {
+		running = append(running, job.mapping)
+	}
+	return nextRunnable(q.parallel, waiting, running)
 }
 
 func (q *syncQueue) dispatch() {
@@ -287,7 +328,7 @@ func (q *syncQueue) run(ctx context.Context, job *syncJob) {
 	q.status[id] = SyncUpdate{id, state, msg}
 	// Offline folders have their own retry, and missing ones wait for an answer.
 	if job.again && state != "offline" && state != "missing" {
-		q.waiting = append(q.waiting, &syncJob{mapping: job.mapping, account: job.account, server: job.server, quick: job.againQuick})
+		q.waiting = append(q.waiting, &syncJob{mapping: job.mapping, account: job.account, quick: job.againQuick})
 		q.status[id] = SyncUpdate{id, "waiting", "Waiting"}
 	}
 	q.dispatch()
@@ -305,15 +346,34 @@ func (q *syncQueue) lastRun(id string) (running bool, last finishedRun) {
 	return q.running[id] != nil, q.finished[id]
 }
 
-// StopSync is the user's Stop: it cancels the run or queued job of one folder ("" for all)
-// and keeps those folders paused, so they stay stopped after a restart.
-func (Service) StopSync(id string) {
-	for _, mid := range activeMappingIDs(id) {
-		if err := setPaused(context.Background(), mid, true); err != nil {
+// StopSync is the user's Stop: it pauses one folder that has a run or a queued job, or every folder for "",
+// so they stay stopped after a restart, and cancels their runs. A folder that cannot be paused does not
+// keep the others from it.
+func (Service) StopSync(id string) error {
+	ctx := context.Background()
+	ids := activeMappingIDs(id)
+	names := map[string]string{} // by mapping ID, for the errors
+	var errs []error
+	if id == "" {
+		ms, err := mappings(ctx)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("read the sync folders: %w", err)) // the active ones are still paused
+		} else {
+			ids = ids[:0]
+			for _, m := range ms {
+				ids = append(ids, m.ID)
+				names[m.ID] = m.Local
+			}
+		}
+	}
+	for _, mid := range ids {
+		if err := setPaused(ctx, mid, true); err != nil {
 			emitSyncUpdate(SyncUpdate{mid, "error", err.Error()})
+			errs = append(errs, fmt.Errorf("pause %s: %w", cmp.Or(names[mid], mid), err))
 		}
 	}
 	stopRunning(id)
+	return errors.Join(errs...)
 }
 
 // activeMappingIDs lists folders with a queued job or a run; "" means all.

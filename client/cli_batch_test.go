@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func TestCLIRunsOneFolderPerServerAtOnce(t *testing.T) {
+func TestCLIRunsFoldersOfAllServersAtOnce(t *testing.T) {
 	isolateConfig(t)
 	ctx := context.Background()
 	var mu sync.Mutex
@@ -56,7 +56,7 @@ func TestCLIRunsOneFolderPerServerAtOnce(t *testing.T) {
 	if err != nil || len(results) != 3 || syncFailures(results) != 0 {
 		t.Fatal(results, err)
 	}
-	if most[one.Listener.Addr().String()] != 1 || most["all"] != 2 {
+	if most[one.Listener.Addr().String()] != 2 || most["all"] != 3 {
 		t.Fatalf("requests at once: %v", most)
 	}
 }

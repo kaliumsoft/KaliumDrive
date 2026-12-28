@@ -30,6 +30,8 @@ type fakeDAV struct {
 	log   []string // "METHOD path" of each request
 	// hook sees each request first. It returns true when it has answered the request itself.
 	hook func(w http.ResponseWriter, r *http.Request, p string) bool
+	// front, when set, sees the requests for paths outside of the synced folder's files first.
+	front func(w http.ResponseWriter, r *http.Request) bool
 }
 
 type davNode struct {
@@ -147,6 +149,9 @@ func davEntry(p string, n *davNode) string {
 
 func (f *fakeDAV) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	full := strings.TrimSuffix(r.URL.Path, "/")
+	if f.front != nil && f.front(w, r) {
+		return
+	}
 	if !strings.HasPrefix(full+"/", davRoot+"/") { // the user's root, asked for when the account is added
 		w.WriteHeader(207)
 		io.WriteString(w, `<multistatus xmlns="DAV:">`+davEntry(full, &davNode{dir: true})+`</multistatus>`)

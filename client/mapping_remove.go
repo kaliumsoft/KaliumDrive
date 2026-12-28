@@ -93,6 +93,8 @@ func (Service) RemoveMapping(id string, trashLocal bool) error {
 	delete(resolutions, id)
 	resolutionsMu.Unlock()
 	emitSyncUpdate(SyncUpdate{id, "removed", "Sync folder removed"})
+	updateFileManager(ctx)
+	removePartials(ms[0].Local)
 	if trashLocal {
 		return trashRemovedFolders(ctx, []string{ms[0].Local}, "")
 	}

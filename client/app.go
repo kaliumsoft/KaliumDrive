@@ -3,13 +3,11 @@ package client
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/protocol"
 )
 
 type Service struct{}
@@ -123,8 +121,8 @@ func (Service) SetStartAtLogin(enabled bool) error {
 // appConfigName is the config folder name, fixed for every build name.
 const appConfigName = "kaliumdrive"
 
-// Run starts the command line when arguments are given, else the desktop app with the pages and the LICENSE file in web.
-func Run(web fs.FS) {
+// Run starts the command line when arguments are given, else the desktop app, showing content in a native window.
+func Run(license string, content mygo.Content) {
 	args, dir := takeConfigFlag(os.Args[1:])
 	separate := dir != "" // --config starts its own instance on purpose
 	if dir == "" {
@@ -157,9 +155,6 @@ func Run(web fs.FS) {
 	if !separate && !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
-	if err := protocol.Handle("gfsync", protocol.FileServer(web)); err != nil {
-		log.Fatal(err)
-	}
 	parallel, err := loadParallel()
 	if err != nil {
 		failStart(dir, err)
@@ -171,18 +166,12 @@ func Run(web fs.FS) {
 	}
 	desktop.cpuLevel = cpuLevel
 	cpuPercent.Store(int64(cpuLevels[cpuLevel]))
-	license, err := fs.ReadFile(web, "LICENSE")
-	if err != nil {
-		log.Fatal(err)
-	}
-	licenseText = string(license)
-	mygo.Bind(Service{})
+	licenseText = license
 	mygo.App.WhenReady(func() {
 		// A start at sign-in stays in the tray. startTray shows the window if it gets no icon.
 		on, err := Service{}.TrayHideEnabled()
 		hidden := mygo.App.WasOpenedAtLogin() && hideToTray(on && err == nil, true, trayHostAvailable(), false)
-		win := mygo.NewWindow(mygo.WindowOptions{Title: "KaliumDrive", Width: 900, Height: 720, Hidden: hidden})
-		win.Page().LoadURL("gfsync://localhost/ui/")
+		win := mygo.NewWindow(mygo.WindowOptions{Title: "KaliumDrive", Width: 900, Height: 720, Hidden: hidden, Content: content})
 		mygo.App.OnSecondInstance(func([]string, string) {
 			win.Restore()
 			win.Show() // also focuses
@@ -192,6 +181,7 @@ func Run(web fs.FS) {
 				mygo.Dialog.Error("Check start at sign-in", err.Error())
 			}
 		}
+		go updateFileManager(context.Background())
 		startTray(win)
 		startBackgroundSync()
 		if !separate && stableTag.MatchString(version) {

@@ -203,7 +203,7 @@ func applyResolution(ctx context.Context, db *sql.DB, c *http.Client, a Account,
 
 	case !before.exists:
 		options.logf("resolve %s: download remote", rel)
-		received, err := download(ctx, c, a, pwd, r.URL, p, r.ETag, &before, options.transfer("Downloading", rel, 1, 1, -1))
+		received, err := download(ctx, c, a, pwd, r, p, &before, options.transfer("Downloading", rel, 1, 1, -1))
 		if err != nil {
 			return err
 		}
@@ -223,7 +223,7 @@ func applyResolution(ctx context.Context, db *sql.DB, c *http.Client, a Account,
 		return fmt.Errorf("close temporary download file: %w", err)
 	}
 	options.logf("resolve %s: download remote", rel)
-	received, err := download(ctx, c, a, pwd, r.URL, incoming, r.ETag, nil, options.transfer("Downloading", rel, 1, 1, -1))
+	received, err := download(ctx, c, a, pwd, r, incoming, nil, options.transfer("Downloading", rel, 1, 1, -1))
 	if err != nil {
 		return err
 	}

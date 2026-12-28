@@ -76,7 +76,7 @@ type remoteFile struct {
 // davTransport keeps a connection for each listing or download worker: the default keeps 2, so most requests opened a new one.
 func davTransport() *http.Transport {
 	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConnsPerHost = listWorkers
+	t.MaxIdleConnsPerHost = listWorkers * MaxFoldersPerServer
 	return t
 }
 

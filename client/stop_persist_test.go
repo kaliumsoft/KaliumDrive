@@ -51,3 +51,34 @@ func TestStopPersistsPause(t *testing.T) {
 		t.Fatal("stopped folder not saved as paused")
 	}
 }
+
+// "Stop all" also pauses the folders that have nothing to do at that moment.
+func TestStopAllPausesIdleFolders(t *testing.T) {
+	isolateConfig(t)
+	ctx := context.Background()
+	old := davClient
+	defer func() { davClient = old }()
+	davClient = &http.Client{Transport: mockDAV(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(207)
+		w.Write([]byte(`<multistatus xmlns="DAV:"><response><href>/</href></response></multistatus>`))
+	})}
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(addAccount(ctx, "https://files.example.org", "test", "secret"))
+	as, err := accounts(ctx)
+	must(err)
+	defer deleteCredential(as[0].ID)
+	must(addMapping(ctx, as[0].ID, "one", t.TempDir()))
+	must(addMapping(ctx, as[0].ID, "two", t.TempDir()))
+
+	must((Service{}).StopSync(""))
+	ms, err := mappings(ctx)
+	must(err)
+	if len(ms) != 2 || !ms[0].Paused || !ms[1].Paused {
+		t.Fatalf("idle folders not paused: %+v", ms)
+	}
+}

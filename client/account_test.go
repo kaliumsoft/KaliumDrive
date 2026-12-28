@@ -289,17 +289,22 @@ func TestListingProgress(t *testing.T) {
 }
 
 func TestQueueOrder(t *testing.T) {
-	q := syncQueue{running: map[string]*syncJob{"one": {server: "a"}}, waiting: []*syncJob{
-		{mapping: Mapping{ID: "two"}, server: "a"},
-		{mapping: Mapping{ID: "three"}, server: "b"},
-		{mapping: Mapping{ID: "four"}, server: "c"},
+	folder := func(id, host string) Mapping {
+		return Mapping{ID: id, Remote: "https://" + host + "/" + id, Local: "/sync/" + id}
+	}
+	inside := folder("two", "a")
+	inside.Remote = "https://a/one/inside" // shares files with the running folder
+	q := syncQueue{running: map[string]*syncJob{"one": {mapping: folder("one", "a")}}, waiting: []*syncJob{
+		{mapping: inside},
+		{mapping: folder("three", "b")},
+		{mapping: folder("four", "c")},
 	}}
 	if q.next() != -1 {
 		t.Fatal("serial queue ran a second job")
 	}
 	q.parallel = true
 	if q.next() != 1 {
-		t.Fatal("must skip busy server")
+		t.Fatal("must skip the overlapping folder")
 	}
 	if err := q.move("four", -1); err != nil {
 		t.Fatal(err)
@@ -319,10 +324,11 @@ func TestQueueOrder(t *testing.T) {
 }
 
 func TestStopSync(t *testing.T) {
+	isolateConfig(t) // StopSync("") pauses every saved folder
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	desktop.running["one"] = &syncJob{server: "a", cancel: cancel}
-	desktop.waiting = []*syncJob{{mapping: Mapping{ID: "two"}, server: "a"}}
+	desktop.running["one"] = &syncJob{cancel: cancel}
+	desktop.waiting = []*syncJob{{mapping: Mapping{ID: "two"}}}
 	defer func() {
 		delete(desktop.running, "one")
 		delete(desktop.status, "one")
