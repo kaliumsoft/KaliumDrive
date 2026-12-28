@@ -42,8 +42,10 @@ func TestQuitWaitsForAResolveRun(t *testing.T) {
 	}
 	r.check((Service{}).ResolveConflicts(r.m.ID, []string{"a.txt"}, resolveKeepRemote))
 	<-inTrash
-	desktop.Lock() // a second folder on the same server waits for its turn
-	desktop.waiting = append(desktop.waiting, &syncJob{mapping: Mapping{ID: "queued"}, server: desktop.running[r.m.ID].server})
+	desktop.Lock() // a second folder with the same files waits for its turn
+	queued := r.m
+	queued.ID = "queued"
+	desktop.waiting = append(desktop.waiting, &syncJob{mapping: queued})
 	desktop.Unlock()
 
 	returned := make(chan struct{})

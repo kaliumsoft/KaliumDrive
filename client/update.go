@@ -21,8 +21,6 @@ import (
 	"github.com/egoist/mygo"
 )
 
-var downloadStatus = mygo.NewEvent[string]("update:download")
-
 var stableTag = regexp.MustCompile(`^v?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 func newerRelease(tag, current string) bool {
@@ -215,8 +213,8 @@ func checkUpdate(ctx context.Context, manual bool) {
 	default:
 		return
 	}
-	_ = downloadStatus.Broadcast(release.Tag)
-	defer downloadStatus.Broadcast("")
+	downloading.Store(release.Tag)
+	defer downloading.Store("")
 	msg, err := installUpdate(ctx, release.Tag, asset, exe, kind)
 	if err != nil {
 		mygo.Dialog.Error("KaliumDrive update failed", err.Error())

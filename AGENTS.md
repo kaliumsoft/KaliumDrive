@@ -22,8 +22,9 @@ Also run `go test -count=1 ./...`, without the race detector. CI runs it only on
 
 ## Package layout
 
-- `main.go`: the only `package main`. It embeds `ui/` and calls `client.Run(web)`.
+- `main.go`: the only `package main`. It embeds `LICENSE` and calls `client.Run(license, mygoui.View(ui.Root))`.
 - `client/`: desktop app, command line and sync.
+- `client/ui/`: the native window (mygo/ui). It reaches `Service` through the `backend` interface.
 - `storage/`: opens SQLite databases and runs queries and transactions.
 - `filelock/`: non-blocking file locks and disk-full detection, for Unix and Windows.
 - `exclusions/`: matches paths against exclusion rules and embeds the Nextcloud list.
@@ -31,7 +32,7 @@ Also run `go test -count=1 ./...`, without the race detector. CI runs it only on
 ## State
 
 - Keep shared state together with its lock in one struct, as `desktop` (with its `background` and `backoff` fields) and `signingIn` do. Prefer that over a new package-level variable.
-- Test seams are package-level variables that tests replace: `davClient`, `openBrowser`, `loginPollInterval`, `loginFlowTTL`, `removeLockWait`, `cliRetryBase`, `trashItem`, `smallDownload`, `watchFiles`, `localRetryDelay`. Restore the old value when the test ends.
+- Test seams are package-level variables that tests replace: `davClient`, `openBrowser`, `loginPollInterval`, `loginFlowTTL`, `removeLockWait`, `cliRetryBase`, `trashItem`, `smallDownload`, `chunkThreshold`, `chunkSize`, `watchFiles`, `localRetryDelay`. Restore the old value when the test ends.
 - `exclusions.Nextcloud` is read-only embedded data.
 
 ## Errors
@@ -43,7 +44,7 @@ Also run `go test -count=1 ./...`, without the race detector. CI runs it only on
 ## Naming and receivers
 
 - All methods of a type use the same receiver kind, pointer or value.
-- `ui/main.js` calls `Service` methods by name (``mygo.call(`Service.${method}`)``) and reads JSON fields by name. The methods are spread over several files in `client/`. Do not rename a method or a JSON field without changing the UI.
+- `client/ui/` calls `Service` methods through the `backend` interface in `client/ui/backend.go`. The methods are spread over several files in `client/`.
 
 ## Compatibility
 

@@ -64,7 +64,6 @@ type SyncUpdate struct {
 	Message   string `json:"message"`
 }
 
-var SyncUpdates = mygo.NewEvent[SyncUpdate]("sync:update")
 var mappingDBInit sync.Mutex
 
 // privateDataDir returns the folder sub of the user data folder, created for the owner only.
@@ -593,7 +592,17 @@ func removeAccount(ctx context.Context, id string) error {
 	if id == "" {
 		return errors.New("account ID required")
 	}
-	return changeAccount(ctx, id, nil, "", false)
+	locals, err := accountLocals(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := changeAccount(ctx, id, nil, "", false); err != nil {
+		return err
+	}
+	for _, local := range locals {
+		removePartials(local) // the folders stay, and no later sync would clean them
+	}
+	return nil
 }
 
 // serverLocks has one RWMutex per server URL. Syncs hold the read side while they run.
@@ -713,6 +722,7 @@ func changeAccount(ctx context.Context, id string, next *Account, password strin
 	for _, ids := range moved {
 		carryFileStats(ctx, ids[0], ids[1])
 	}
+	updateFileManager(ctx)
 	if id != "" {
 		if err := deleteCredential(id); err != nil {
 			return fmt.Errorf("account change saved but old credential %s could not be removed: %w", id, err)
@@ -864,10 +874,14 @@ func saveMapping(ctx context.Context, editing, accountID, remotePath, local stri
 			if old.Local == abs {
 				carryFileStats(ctx, editing, id)
 			}
+			updateFileManager(ctx)
 		}
 		return id, e
 	}
 	_, e = db.ExecContext(ctx, "INSERT INTO mappings(id,account_id,remote,local) VALUES(?,?,?,?)", id, accountID, remote, abs)
+	if e == nil {
+		updateFileManager(ctx)
+	}
 	return id, e
 }
 

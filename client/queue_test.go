@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -161,9 +160,9 @@ func TestCompleteRunWinsOverQuick(t *testing.T) {
 		_, err := desktop.enqueue(ctx, id)
 		r.check(err)
 	}
-	// A job of another folder on the same server holds this one in the queue.
-	u, err := url.Parse(r.a.Server)
-	r.check(err)
+	// A job of another folder with the same files holds this one in the queue.
+	other := r.m
+	other.ID = "other"
 	reset := func() {
 		desktop.Lock()
 		defer desktop.Unlock()
@@ -173,7 +172,7 @@ func TestCompleteRunWinsOverQuick(t *testing.T) {
 	}
 	defer reset()
 	desktop.Lock()
-	desktop.running["other"] = &syncJob{server: u.Host}
+	desktop.running["other"] = &syncJob{mapping: other}
 	desktop.Unlock()
 	for _, step := range []struct {
 		request func()
@@ -184,7 +183,7 @@ func TestCompleteRunWinsOverQuick(t *testing.T) {
 			t.Fatalf("waiting job: quick %v, want %v", !step.want, step.want)
 		}
 	}
-	job := &syncJob{server: u.Host}
+	job := &syncJob{mapping: r.m}
 	desktop.Lock()
 	desktop.waiting = nil
 	desktop.running[id] = job

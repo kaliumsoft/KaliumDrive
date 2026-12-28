@@ -1,12 +1,13 @@
 package main
 
 import (
-	"embed"
-
+	_ "embed"
+	mygoui "github.com/egoist/mygo/ui"
 	"kaliumdrive/client"
+	"kaliumdrive/client/ui"
 )
 
-//go:embed ui/* LICENSE
-var web embed.FS
+//go:embed LICENSE
+var license string
 
-func main() { client.Run(web) }
+func main() { client.Run(license, mygoui.View(ui.Root)) }

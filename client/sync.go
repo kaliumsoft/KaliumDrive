@@ -120,30 +120,9 @@ func syncAllWithOptions(ctx context.Context, options syncOptions) ([]SyncResult,
 	if e != nil {
 		return nil, e
 	}
-	// Same rule as the desktop queue: one batch per server when parallel, else one batch in order.
 	parallel, err := loadParallel()
 	if err != nil {
 		return nil, err
-	}
-	var batches [][]int
-	if parallel {
-		byServer := map[string]int{}
-		for i, m := range ms {
-			server := strings.ToLower(serverHost(m.Remote))
-			b, ok := byServer[server]
-			if !ok {
-				b = len(batches)
-				byServer[server] = b
-				batches = append(batches, nil)
-			}
-			batches[b] = append(batches[b], i)
-		}
-	} else {
-		all := make([]int, len(ms))
-		for i := range ms {
-			all[i] = i
-		}
-		batches = [][]int{all}
 	}
 	var board *statusBoard
 	if options.progress && options.output != nil {
@@ -151,27 +130,50 @@ func syncAllWithOptions(ctx context.Context, options syncOptions) ([]SyncResult,
 		options.progress = false // the board replaces the per-transfer lines
 	}
 	out := make([]SyncResult, len(ms))
-	errs := make([]error, len(batches))
-	var wg sync.WaitGroup
-	for b, idx := range batches {
-		wg.Add(1)
-		go func(b int, idx []int) {
-			defer wg.Done()
-			for _, i := range idx {
-				r, err := syncOneMapping(ctx, ms[i], as, options, board)
-				if err != nil {
-					errs[b] = err
-					return
-				}
-				out[i] = r
-			}
-		}(b, idx)
+	// The rule of the desktop queue says which folders sync together.
+	type finished struct {
+		index int
+		err   error
 	}
-	wg.Wait()
-	for _, err := range errs {
-		if err != nil {
-			return nil, err
+	done := make(chan finished)
+	waiting := make([]int, len(ms))
+	for i := range ms {
+		waiting[i] = i
+	}
+	running := map[int]bool{}
+	var failed error // after one, nothing new starts
+	for {
+		for failed == nil {
+			next := make([]Mapping, len(waiting))
+			for i, index := range waiting {
+				next[i] = ms[index]
+			}
+			active := make([]Mapping, 0, len(running))
+			for index := range running {
+				active = append(active, ms[index])
+			}
+			n := nextRunnable(parallel, next, active)
+			if n < 0 {
+				break
+			}
+			i := waiting[n]
+			waiting = slices.Delete(waiting, n, n+1)
+			running[i] = true
+			go func() {
+				r, err := syncOneMapping(ctx, ms[i], as, options, board)
+				out[i] = r
+				done <- finished{i, err}
+			}()
 		}
+		if len(running) == 0 {
+			break
+		}
+		f := <-done
+		delete(running, f.index)
+		failed = cmp.Or(failed, f.err)
+	}
+	if failed != nil {
+		return nil, failed
 	}
 	return out, nil
 }
@@ -406,6 +408,7 @@ type syncRun struct {
 	folders        map[string]bool
 
 	remote     map[string]remoteFile
+	partials   map[string]bool // see resumablePartial
 	remoteDirs map[string]bool
 	fresh      map[string]bool     // for each folder seen: whether the server listed it in this run
 	spellings  map[string][]string // the server names that share one place on a disk that ignores case
@@ -852,7 +855,7 @@ func (s *syncRun) compare(ctx context.Context, c *comparison, progress func() fu
 	// "Equal" sets a new baseline, so a list from an earlier run is not enough for it: the server has to confirm.
 	if !known || (equal && !c.confirmed) {
 		digest := sha256.New()
-		if _, err := fetchRemote(ctx, s.client, s.a, s.pwd, c.r.URL, c.r.ETag, digest, progress()); err != nil {
+		if _, err := fetchRemote(ctx, s.client, s.a, s.pwd, c.r.URL, c.r.ETag, digest, nil, progress()); err != nil {
 			return err
 		}
 		equal = st.hash == hex.EncodeToString(digest.Sum(nil))
@@ -1157,7 +1160,7 @@ func (s *syncRun) downloadFiles(ctx context.Context, downloads []pendingDownload
 				s.options.logf("download %s", d.rel)
 				active++
 				go func() {
-					received, err := download(workCtx, s.client, s.a, s.pwd, d.r.URL, d.path, d.r.ETag, &d.before, progress)
+					received, err := download(workCtx, s.client, s.a, s.pwd, d.r, d.path, &d.before, progress)
 					results <- result{d, number, received, err}
 				}()
 			}
@@ -1335,8 +1338,11 @@ func (s *syncRun) scanLocal(ctx context.Context) (newFiles, newDirs []string, no
 		rel = filepath.ToSlash(rel)
 		if isTempName(rel) {
 			// Partial download left by an interrupted run. The mapping lock means no transfer owns it.
+			// One that can still be continued stays.
 			if !d.IsDir() {
-				_ = os.Remove(p)
+				if !s.resumablePartial(d) {
+					_ = os.Remove(p)
+				}
 				return nil
 			}
 			return filepath.SkipDir

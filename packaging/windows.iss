@@ -55,11 +55,34 @@ begin
   if not Result then MsgBox('Quit KaliumDrive and GoFileServer Sync before uninstalling.', mbError, MB_OK);
 end;
 
+// Removes the Explorer navigation pane entries of the sync folders (client/file_manager_windows.go).
+// HKCU64: the app is 64-bit, and Software\Classes\CLSID differs between the registry views.
+procedure RemoveExplorerEntries;
+var
+  Names: TArrayOfString;
+  NameSpace, Guid: String;
+  I: Integer;
+begin
+  NameSpace := 'Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace';
+  if not RegGetSubkeyNames(HKCU64, NameSpace, Names) then exit;
+  for I := 0 to GetArrayLength(Names) - 1 do
+  begin
+    Guid := Names[I];
+    if (Length(Guid) = 38) and (Guid[1] = '{') and (Guid[38] = '}') and RegValueExists(HKCU64, NameSpace + '\' + Guid, 'KaliumDrive') then
+    begin
+      RegDeleteKeyIncludingSubkeys(HKCU64, 'Software\Classes\CLSID\' + Guid);
+      RegDeleteKeyIncludingSubkeys(HKCU64, NameSpace + '\' + Guid);
+      RegDeleteValue(HKCU64, 'Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel', Guid);
+    end;
+  end;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 var
   Command: String;
   Key: String;
 begin
+  if Step = usUninstall then RemoveExplorerEntries;
   Key := 'Software\Microsoft\Windows\CurrentVersion\Run';
   if (Step = usUninstall) and RegQueryStringValue(HKCU, Key, 'dev.kaliumsoft.kaliumdrive', Command) then
     if CompareText(Command, ExpandConstant('"{app}\kaliumdrive.exe" --mygo-opened-at-login')) = 0 then

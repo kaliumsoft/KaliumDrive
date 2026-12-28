@@ -8,8 +8,9 @@ __pycache__/
 /stress/HANDOFF.md
 /go.work
 /go.work.sum
-/graphify-out/
 /gofileserver-sync
 /gofileserver-sync.exe
 /gofileserverclient
 /gofileserverclient.exe
+
+graphify-out/

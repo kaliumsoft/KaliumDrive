@@ -110,6 +110,8 @@ one run and Stop all clears the queue and cancels all current runs. Completed
 changes stay in place. Pause a folder to prevent future automatic runs.
 Within a folder, small files (up to 8 MiB) are downloaded four at a time,
 larger ones one after another.
+A stopped or failed transfer of a large file continues where it was: downloads over 8 MiB, and uploads over 20 MiB to
+goFileServer or, for files that already exist there, to Nextcloud.
 
 Listing progress uses the previous completed remote listing as an estimate.
 The first scan shows files found. Counts exclude ignored files and folders.
@@ -118,6 +120,11 @@ After listing, the client knows the exact number of remote files to check.
 **Start when you sign in** in Settings starts the app when you sign in. It is off
 by default. If **Minimize and close to system tray** is on and a tray is there,
 the app then starts in the tray without showing its window.
+
+**Show sync folders in the file manager** in Settings adds each sync folder to the
+navigation pane of Windows Explorer or to the sidebar of GNOME Files on Linux. It is
+off by default and not available on macOS. On Linux, uninstalling does not remove
+these entries, so turn the setting off first.
 
 Use Edit in Settings to change a folder’s account or paths. Changes
 preserve exclusions and pause the folder with fresh sync history. Review

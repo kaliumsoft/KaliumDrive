@@ -50,7 +50,7 @@ func TestDownloadKeepsEditMadeDuringTransfer(t *testing.T) {
 		os.WriteFile(p, []byte("edited by user"), 0600)
 		w.Write([]byte("remote"))
 	})}
-	_, err = download(context.Background(), c, Account{}, nil, "https://x.test/doc.txt", p, "", &before, nil)
+	_, err = download(context.Background(), c, Account{}, nil, remoteFile{URL: "https://x.test/doc.txt"}, p, &before, nil)
 	if err != errLocalChanged {
 		t.Fatalf("want errLocalChanged, got %v", err)
 	}
