@@ -192,7 +192,7 @@ const appConfigName = "kaliumdrive"
 // Run starts the command line when arguments are given, else the desktop app, showing content in a native window.
 func Run(license string, content mygo.Content) {
 	args, dir := takeConfigFlag(os.Args[1:])
-	separate := dir != "" // --config starts its own instance on purpose
+	separate := dir != "" // Custom profiles skip default-profile migrations.
 	if dir == "" {
 		base, err := os.UserConfigDir()
 		if err != nil {
@@ -221,27 +221,25 @@ func Run(license string, content mygo.Content) {
 	}
 	// Two instances would sync the same folders. The lock is per config directory,
 	// not per executable name, so even two different .exe filenames conflict.
-	if !separate {
-		lock, err := acquireSingleInstanceLock(dir)
-		if err != nil {
-			// A dialog only works after App.Run has started, so show it inside
-			// WhenReady and exit once the run loop stops (same pattern as failStart).
-			mygo.App.WhenReady(func() {
-				mygo.Dialog.Message(mygo.MessageOptions{
-					Title:   "KaliumDrive is already running",
-					Message: "KaliumDrive is already running. Please close the existing instance before starting a new one.",
-					Buttons: []string{"OK"},
-				})
-				mygo.App.Exit(1)
+	lock, err := acquireSingleInstanceLock(dir)
+	if err != nil {
+		// A dialog only works after App.Run has started, so show it inside
+		// WhenReady and exit once the run loop stops (same pattern as failStart).
+		mygo.App.WhenReady(func() {
+			mygo.Dialog.Message(mygo.MessageOptions{
+				Title:   "KaliumDrive is already running",
+				Message: "KaliumDrive is already running. Please close the existing instance before starting a new one.",
+				Buttons: []string{"OK"},
 			})
-			if err := mygo.App.Run(); err != nil {
-				log.Print(err)
-			}
-			os.Exit(1)
-			return
+			mygo.App.Exit(1)
+		})
+		if err := mygo.App.Run(); err != nil {
+			log.Print(err)
 		}
-		defer lock.release()
+		os.Exit(1)
+		return
 	}
+	defer lock.release()
 	parallel, err := loadParallel()
 	if err != nil {
 		failStart(dir, err)
