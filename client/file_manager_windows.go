@@ -24,11 +24,11 @@ const (
 )
 
 // desktopIniContent is the desktop.ini that makes Explorer use the kaliumdrive.exe
-// itself as the folder icon. IconIndex=0 points to the first (and only) icon
+// itself as the folder icon. IconIndex=1 points to the first (and only) icon
 // resource embedded in the executable (see client/kaliumdrive.rc).
 const desktopIniContent = `[.ShellClassInfo]
 IconFile=%s
-IconIndex=0
+IconIndex=1
 `
 
 // entryGUID formats a mapping ID as a GUID. The ID names keys that get deleted, so check it first.
@@ -160,7 +160,7 @@ func fileManagerChanged() {
 
 // setFolderIcon writes desktop.ini into folder pointing to kaliumdrive.exe
 // as the icon source. Explorer reads desktop.ini and shows the exe's embedded
-// icon (IconIndex=0) on the folder. No separate .ico file is needed in the
+// icon (IconIndex=1) on the folder. No separate .ico file is needed in the
 // synced folder.
 func setFolderIcon(folder string) error {
 	exePath, err := os.Executable()
