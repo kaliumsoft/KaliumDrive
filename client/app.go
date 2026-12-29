@@ -224,11 +224,20 @@ func Run(license string, content mygo.Content) {
 	if !separate {
 		lock, err := acquireSingleInstanceLock(dir)
 		if err != nil {
-			mygo.Dialog.Message(mygo.MessageOptions{
-				Title:   "KaliumDrive is already running",
+			// A dialog only works after App.Run has started, so show it inside
+			// WhenReady and exit once the run loop stops (same pattern as failStart).
+			mygo.App.WhenReady(func() {
+				mygo.Dialog.Message(mygo.MessageOptions{
+					Title:   "KaliumDrive is already running",
 					Message: "KaliumDrive is already running. Please close the existing instance before starting a new one.",
 					Buttons: []string{"OK"},
 				})
+				mygo.App.Exit(1)
+			})
+			if err := mygo.App.Run(); err != nil {
+				log.Print(err)
+			}
+			os.Exit(1)
 			return
 		}
 		defer lock.release()
