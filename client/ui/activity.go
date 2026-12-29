@@ -174,10 +174,9 @@ func resumeAllButton(m *model) {
 func mappingRow(m *model, f client.Mapping) {
 	muted := style.Of(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	row := mygoui.Column().Style(style.Width(style.Fill), style.Gap(4), style.PaddingY(8))
-	// The same menu opens from the row's ... button (same level as the name, right aligned)
-	// and from a right-click on the row.
+	// The same menu opens from the row's ... button (same level as the name, right aligned,
+	// left click) and from a right-click on the row.
 	row.PopoverMenu(folderMenu(m, f))
-	row.ContextMenu(folderMenu(m, f))
 	row.Children(func() {
 		// Name on the left, ... menu on the right, same level as the name.
 		mygoui.Row().Style(style.Direction(style.Horizontal), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
@@ -221,18 +220,7 @@ func mappingRow(m *model, f client.Mapping) {
 				mygoui.Button("Open Conflicts to choose what to keep.").Style(smallButton).OnClick(m.showConflicts)
 			})
 		})
-		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Start), style.Wrap(true)).Children(func() {
-			jobButton(m, f)
-			// While it syncs or is paused, the button above already stops or resumes.
-			mygoui.Show(func() bool {
-				state, _ := jobStatus(m, f)
-				return !slices.Contains([]string{"paused", "running", "waiting", "offline"}, state)
-			}, func() {
-				mygoui.Button("Pause").Tooltip("Nothing runs until you resume").Style(smallButton).OnClick(func() { setPaused(m, f, true) })
-			})
-			folderButtons(m, f)
-			removeFolderButton(m, f)
-		})
+		// All per-folder actions live in the ... menu (left click) and the right-click menu.
 		mygoui.Row().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 	})
 }
