@@ -209,7 +209,7 @@ func settingsPanel(m *model) {
 					mygoui.Text("Port")
 					mygoui.TextInput(proxyPortSig).Placeholder("8080").Style(style.Width(60))
 				})
-				mygoui.Checkbox(proxyNeedsAuthSig, "Authentication required").OnClick(func() {})
+				mygoui.Checkbox(proxyNeedsAuthSig, "Authentication required")
 				mygoui.Show(proxyNeedsAuthSig, func() {
 					mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(12), style.Align(style.Center)).Children(func() {
 						mygoui.Text("User name")
