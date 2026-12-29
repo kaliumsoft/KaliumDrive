@@ -23,7 +23,6 @@ def main() -> None:
 
     images = []
     for size in (16, 32, 48, 64, 128, 256):
-        # Scale the Windows folder icon to target size, preserving aspect.
         f = folder.resize((size, size), Image.LANCZOS)
 
         # Badge size: about 38% of icon size for visibility at small sizes.

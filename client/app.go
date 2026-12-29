@@ -219,9 +219,21 @@ func Run(license string, content mygo.Content) {
 		}
 		return
 	}
-	// Two instances would sync the same folders. The lock is per app name, not per configuration.
-	if !separate && !mygo.App.RequestSingleInstanceLock() {
-		return
+	// Two instances would sync the same folders. The lock is per config directory,
+	// not per executable name, so even two different .exe filenames conflict.
+	if !separate {
+		lock, err := acquireSingleInstanceLock(dir)
+		if err != nil {
+			mygo.App.WhenReady(func() {
+				mygo.Dialog.Message(mygo.MessageOptions{
+					Title:   "KaliumDrive is already running",
+					Message: "Only one instance of KaliumDrive can run at a time.",
+					Buttons: []string{"OK"},
+				})
+			})
+			return
+		}
+		defer lock.release()
 	}
 	parallel, err := loadParallel()
 	if err != nil {

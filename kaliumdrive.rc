@@ -1,7 +1,9 @@
 //
-// kaliumdrive.rc - Windows resource file for application icon
+// kaliumdrive.rc - Windows resource file for application icons
 //
 
-#include <windows.h>
+// App icon (IconIndex=0) - shown in window title bar, taskbar
+APPICON ICON "client/app_icon.ico"
 
-KALIUMDRIVE_ICON ICON "client/folder_icon.ico"
+// Folder icon (IconIndex=1) - shown on synced folders via desktop.ini
+FOLDER_ICON ICON "client/folder_icon.ico"
