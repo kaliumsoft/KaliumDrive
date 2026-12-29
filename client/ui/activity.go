@@ -174,18 +174,25 @@ func resumeAllButton(m *model) {
 func mappingRow(m *model, f client.Mapping) {
 	muted := style.Of(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	row := mygoui.Column().Style(style.Width(style.Fill), style.Gap(4), style.PaddingY(8))
-	// The same menu opens from the row's left ... button and from a right-click on the row.
+	// The same menu opens from the row's ... button (same level as the name, right aligned)
+	// and from a right-click on the row.
 	row.PopoverMenu(folderMenu(m, f))
 	row.ContextMenu(folderMenu(m, f))
 	row.Children(func() {
-		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center)).Children(func() {
-			if kaliumIcon != nil && connected(m, f) {
-				mygoui.Image(kaliumIcon).Style(style.Width(16), style.Height(16))
-			}
-			mygoui.Text(func() string { return folderName(m.accounts.Get(), f) }).Style(style.FontWeight(style.Bold))
-			mygoui.Show(func() bool { return stateWord(m, f) != "" }, func() {
-				mygoui.Badge(func() string { return stateWord(m, f) })
+		// Name on the left, ... menu on the right, same level as the name.
+		mygoui.Row().Style(style.Direction(style.Horizontal), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+			mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center)).Children(func() {
+				if kaliumIcon != nil && connected(m, f) {
+					mygoui.Image(kaliumIcon).Style(style.Width(16), style.Height(16))
+				}
+				mygoui.Text(func() string { return folderName(m.accounts.Get(), f) }).Style(style.FontWeight(style.Bold))
+				mygoui.Show(func() bool { return stateWord(m, f) != "" }, func() {
+					mygoui.Badge(func() string { return stateWord(m, f) })
+				})
 			})
+			// A plain ... button (no arrow); a left click opens the menu,
+			// as does a right-click on the row.
+			mygoui.Button("⋮").Style(smallButton).Menu(folderMenu(m, f))
 		})
 		mygoui.Button(f.Local).Tooltip("Open in file manager").Style(style.FontSize(11), style.TextColor(style.Palette.Accent), style.BorderWidth(0), style.PaddingY(0), style.PaddingX(0), style.AlignSelf(style.Start)).OnClick(func() {
 			if err := service.OpenLocalFolder(f.ID); err != nil {
@@ -225,9 +232,6 @@ func mappingRow(m *model, f client.Mapping) {
 			})
 			folderButtons(m, f)
 			removeFolderButton(m, f)
-			// A plain ... button (no arrow), left aligned like the About tab's button; a left
-			// click opens the menu, as does a right-click on the row.
-			mygoui.Button("⋮").Style(smallButton).Menu(folderMenu(m, f))
 		})
 		mygoui.Row().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 	})
