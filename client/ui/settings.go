@@ -115,12 +115,6 @@ func settingsPanel(m *model) {
 					return
 				}
 			}
-			// Start push notifications for the account (best effort).
-			if id != "" {
-				go func() {
-					_ = service.StartPush(id)
-				}()
-			}
 			mygoui.Current().Toast("Account saved.")
 			m.reload()
 		})
