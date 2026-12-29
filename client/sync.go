@@ -226,6 +226,16 @@ func syncWithRetry(ctx context.Context, m Mapping, a Account, options syncOption
 		if finished > 0 {
 			waited, delay = 0, cliRetryBase // it got further, so this is a new outage
 		}
+		if sslErr, ok := err.(*sslError); ok {
+			// Store the unverified certificates as pending user approval.
+			for _, cert := range sslErr.certs {
+				if derErr := storePendingSSLCert(ctx, sslErr.accountID, cert.Raw); derErr != nil {
+					msg = "SSL certificate needs approval (storage failed: " + derErr.Error() + ")"
+					break
+				}
+			}
+			return msg, fmt.Errorf("SSL certificate needs approval for %s", a.Server)
+		}
 		if err == nil || !isConnectionLoss(err) || ctx.Err() != nil || waited+delay > cliRetryBudget {
 			return msg, err
 		}
@@ -305,6 +315,9 @@ func syncMappingWithOptions(ctx context.Context, m Mapping, a Account, options s
 	}
 	defer clear(pwd)
 	client := davClient
+	if a.ProxyType != "" && a.ProxyType != "none" {
+		client = httpClientForProxy(ctx, a.ID, a.ProxyType, a.ProxyHost, a.ProxyPort, a.ProxyUser, a.ProxyPassword, a.ProxyNeedsAuth)
+	}
 	root := strings.TrimRight(m.Remote, "/") + "/"
 	if options.activity != nil {
 		options.activity("Connecting to " + a.Server + " (up to " + serverReachTimeout.String() + ")…")

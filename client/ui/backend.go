@@ -36,6 +36,14 @@ type backend interface {
 	Search(accountID, term string, cursor int) (client.SearchPage, error)
 	StartAtLogin() bool
 	SetStartAtLogin(enabled bool) error
+	AccountProxySettings(id string) (proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool, err error)
+	SetAccountProxySettings(id, proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool) error
+	SSLPendingCerts(accountID string) ([]string, error)
+	ApproveSSLCert(accountID string, certIndex int) error
+	RenameFile(mappingID, newRelativePath string) error
+	StartPush(accountID string) error
+	StopPush(accountID string) error
+	LoadCredential(accountID string) ([]byte, error)
 	OnOpenSettings(fn func())
 	BuildInfo() client.BuildInfo
 	License() string

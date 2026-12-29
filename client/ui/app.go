@@ -103,6 +103,7 @@ func Root() {
 	m.theme, m.palette = mygoui.NewSignal(theme), mygoui.NewSignal(palette)
 	applyAppearance(ctx, theme, palette)
 	service.OnOpenSettings(func() { ctx.Post(func() { selected.Set(tabSettings) }) })
+	client.SetReloadSoon(func() { ctx.Post(func() { m.reload() }) })
 
 	done := make(chan struct{})
 	mygoui.OnCleanup(func() { close(done) })

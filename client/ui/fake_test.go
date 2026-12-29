@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"testing"
 
 	mygoui "github.com/egoist/mygo/ui"
@@ -20,6 +21,34 @@ func (f *fake) TrayAvailable() bool { return !f.noTray }
 func (f *fake) ServerVersions() ([]client.ServerVersion, error) {
 	f.called("serverVersions")
 	return f.versions, nil
+}
+func (f *fake) LoadCredential(accountID string) ([]byte, error) {
+	f.called("loadCredential", accountID)
+	return []byte("test-password"), nil
+}
+func (f *fake) StartPush(accountID string) error {
+	return nil
+}
+func (f *fake) StopPush(accountID string) error {
+	f.called("stopPush", accountID)
+	return nil
+}
+func (f *fake) SSLPendingCerts(accountID string) ([]string, error) {
+	return nil, nil
+}
+func (f *fake) ApproveSSLCert(accountID string, certIndex int) error {
+	f.called("approveSSLCert", accountID, strconv.Itoa(certIndex))
+	return nil
+}
+func (f *fake) AccountProxySettings(id string) (proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool, err error) {
+	return "none", "", 0, "", "", false, nil
+}
+func (f *fake) SetAccountProxySettings(id, proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool) error {
+	return nil
+}
+func (f *fake) RenameFile(mappingID, newRelativePath string) error {
+	f.called("renameFile", mappingID, newRelativePath)
+	return nil
 }
 
 // extra is what the fake has for the settings and dialogs.

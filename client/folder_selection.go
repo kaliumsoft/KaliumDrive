@@ -68,7 +68,11 @@ func (Service) RemoteSubfolders(mappingID, rel string) ([]FolderNode, error) {
 		}
 	}
 	target = ensureSlash(target)
-	entries, _, err := listFolder(ctx, davClient, *a, pwd, root, target)
+	c := davClient
+	if a.ProxyType != "" && a.ProxyType != "none" {
+		c = httpClientForProxy(ctx, a.ID, a.ProxyType, a.ProxyHost, a.ProxyPort, a.ProxyUser, a.ProxyPassword, a.ProxyNeedsAuth)
+	}
+	entries, _, err := listFolder(ctx, c, *a, pwd, root, target)
 	if err != nil {
 		return nil, err
 	}
