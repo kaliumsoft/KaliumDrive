@@ -79,14 +79,14 @@ func TestEditSyncFolder(t *testing.T) {
 	f := newFake()
 	tt := start(t, f)
 	click(t, tt, "Settings")
-	clickAfter(t, tt, "Sync folders", "Edit")
+	rowAction(t, tt, "Docs", "Edit")
 	waitText(t, tt, "Edit sync folder")
 	click(t, tt, "Save changes")
 	waitFor(t, tt, "the save", func() bool { return len(f.log()) == 1 })
 	wantCalls(t, f, "editMapping m1 a1 Docs /home/ann/Docs")
 
 	for button, want := range []string{"", "removeMapping m1 false", "removeMapping m1 true"} {
-		clickAfter(t, tt, "Sync folders", "Edit")
+		rowAction(t, tt, "Docs", "Edit")
 		before := len(f.log())
 		apptest.AnswerMessage(mygo.MessageResult{Button: button})
 		click(t, tt, "Remove sync folder")
@@ -103,7 +103,7 @@ func TestEditWaitsForTheSync(t *testing.T) {
 	f := newFake()
 	f.job("m1", "running", "docs/a.txt\nUploading\n1 of 2 files")
 	tt := start(t, f)
-	waitFor(t, tt, "a disabled Edit", func() bool { return disabledWith(tt, "Edit", "Stop the sync first") })
+	waitFor(t, tt, "a disabled Edit", func() bool { return rowDisabled(tt, "Docs", "Edit", "Stop the sync first") })
 	for _, text := range []string{"Syncing", "docs/a.txt", "Uploading\n1 of 2 files", "1 active · 0 waiting"} {
 		waitText(t, tt, text)
 	}
@@ -137,13 +137,28 @@ func rowAction(t *testing.T, tt *mygoui.Tester, folder, item string) {
 	}
 }
 
+// dismiss closes an open popover or context menu.
+func dismiss(tt *mygoui.Tester) {
+	tt.Key(0, mygoui.KeyEscape)
+}
+
 // rowDisabled reports whether the menu item item of the folder row named folder is disabled
 // with a tooltip containing why.
 func rowDisabled(tt *mygoui.Tester, folder, item, why string) bool {
 	if err := tt.RightClick(folder); err != nil {
 		return false
 	}
+	defer dismiss(tt)
 	return disabledWith(tt, item, why)
+}
+
+// menuItem reports whether the folder row's menu offers item.
+func menuItem(tt *mygoui.Tester, folder, item string) bool {
+	if err := tt.RightClick(folder); err != nil {
+		return false
+	}
+	defer dismiss(tt)
+	return tt.HasExactText(item)
 }
 
 func TestChooseFolders(t *testing.T) {
@@ -157,7 +172,7 @@ func TestChooseFolders(t *testing.T) {
 			}
 			f.localExcluded = []string{"a"}
 			tt := start(t, f)
-			click(t, tt, "Choose folders")
+			rowAction(t, tt, "Docs", "Choose folders")
 			click(t, tt, "Expand a")
 			waitText(t, tt, "x")
 			click(t, tt, "a") // unticks what is below too
@@ -198,7 +213,7 @@ func TestFolderSelectionKeyboardKeeps(t *testing.T) {
 	f.subfolders = map[string][]client.FolderNode{"": {{Rel: "a", Name: "a"}}}
 	f.localExcluded = []string{"a"}
 	tt := start(t, f)
-	click(t, tt, "Choose folders")
+	rowAction(t, tt, "Docs", "Choose folders")
 	click(t, tt, "Save selection")
 	waitFor(t, tt, "Cancel focused", func() bool { return tt.HasExactText("Apply choice") && tt.Focused("Cancel") })
 	tt.Key(0, mygoui.KeyEnter)
@@ -211,7 +226,7 @@ func TestExclusionEditors(t *testing.T) {
 	f.rules = "*.tmp"
 	f.mappings[0].Exclusions = []string{"/build"}
 	tt := start(t, f)
-	click(t, tt, "Exclusions (1)")
+	rowAction(t, tt, "Docs", "Exclusions (1)")
 	click(t, tt, "Inherited global rules")
 	waitText(t, tt, "*.tmp")
 	click(t, tt, "Save exclusions")
@@ -310,9 +325,10 @@ func TestPauseMoveAndRetry(t *testing.T) {
 	wantCalls(t, f, "moveSync m1 -1")
 	f.set(func() { f.waiting = nil })
 	f.job("m1", "offline", "Offline")
+	f.job("m2", "running", "busy")
 	click(t, tt, "Activity")
-	click(t, tt, "Retry now")
-	click(t, tt, "Pause")
+	rowAction(t, tt, "Docs", "Retry now")
+	rowAction(t, tt, "Music", "Stop")
 	waitFor(t, tt, "both calls", func() bool { return len(f.log()) == 3 })
 	wantCalls(t, f, "moveSync m1 -1", "syncFolder m1", "setPaused m2 true")
 }
@@ -323,7 +339,7 @@ func TestBrokenFolder(t *testing.T) {
 	tt := start(t, f)
 	waitText(t, tt, "history unreadable")
 	for _, button := range []string{"Sync now", "Edit", "Choose folders", "Exclusions (0)"} {
-		if !disabledWith(tt, button, "sync history cannot be read") {
+		if !rowDisabled(tt, "Docs", button, "sync history cannot be read") {
 			t.Errorf("%s is not disabled with a reason", button)
 		}
 	}
@@ -386,7 +402,7 @@ func TestFolderTreeKeepsTheFocus(t *testing.T) {
 	f := newFake()
 	f.subfolders = map[string][]client.FolderNode{"": {{Rel: "a", Name: "a", Checked: true}}, "a": {{Rel: "a/x", Name: "x", Checked: true}}}
 	tt := start(t, f)
-	click(t, tt, "Choose folders")
+	rowAction(t, tt, "Docs", "Choose folders")
 	waitText(t, tt, "a")
 	if err := tt.Focus("a"); err != nil {
 		t.Fatal(err)
@@ -471,7 +487,7 @@ func TestUntickedFolderStaysUntickedWhenExpanded(t *testing.T) {
 		"a/x/y": {},
 	}
 	tt := start(t, f)
-	click(t, tt, "Choose folders")
+	rowAction(t, tt, "Docs", "Choose folders")
 	click(t, tt, "a")
 	click(t, tt, "Expand a")
 	click(t, tt, "Expand x")

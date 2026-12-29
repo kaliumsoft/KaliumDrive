@@ -344,15 +344,15 @@ func TestProgressFollowsQueue(t *testing.T) {
 			f := newFake()
 			tt := start(t, f)
 			click(t, tt, tab)
-			waitText(t, tt, "Sync now")
+			waitFor(t, tt, "Sync now", func() bool { return menuItem(tt, "Docs", "Sync now") })
 			f.job("m1", "running", "1 of 3")
 			waitText(t, tt, "1 of 3")
-			waitText(t, tt, "Stop")
+			waitFor(t, tt, "Stop", func() bool { return menuItem(tt, "Docs", "Stop") })
 			f.job("m1", "running", "2 of 3")
 			waitText(t, tt, "2 of 3")
 			f.job("m1", "done", "Up to date")
 			waitText(t, tt, "Up to date")
-			waitFor(t, tt, "Sync now again", func() bool { return tt.HasExactText("Sync now") && !tt.HasExactText("Stop") })
+			waitFor(t, tt, "Sync now again", func() bool { return menuItem(tt, "Docs", "Sync now") && !menuItem(tt, "Docs", "Stop") })
 		})
 	}
 }
@@ -362,7 +362,7 @@ func TestPauseErrorShows(t *testing.T) {
 	f.pauseErr = errors.New("disk full")
 	f.job("m1", "running", "busy")
 	tt := start(t, f)
-	click(t, tt, "Stop")
+	rowAction(t, tt, "Docs", "Stop")
 	d := apptest.Dialogs()
 	if len(d) != 1 || !strings.Contains(d[0].Message.Message+d[0].Message.Detail, "disk full") {
 		t.Fatalf("dialogs %+v", d)
@@ -443,7 +443,7 @@ func TestParallelCheckbox(t *testing.T) {
 	f := newFake()
 	f.parallel = true
 	tt := start(t, f)
-	waitText(t, tt, "Sync now")
+	waitFor(t, tt, "Sync now", func() bool { return menuItem(tt, "Docs", "Sync now") })
 	if tt.HasExactText("Parallel") || tt.HasExactText(label) {
 		t.Fatal("Parallel is still on the Activity tab")
 	}
@@ -488,9 +488,9 @@ func TestMissingFiles(t *testing.T) {
 		click(t, tt, "Go back")
 	}
 	click(t, tt, "Download again")
-	click(t, tt, "Review…")
+	rowAction(t, tt, "Docs", "Review…")
 	click(t, tt, "Ignore until restart")
-	click(t, tt, "Review…")
+	rowAction(t, tt, "Docs", "Review…")
 	click(t, tt, "Remove from server…")
 	click(t, tt, "Confirm removal")
 	wantCalls(t, f, "resolveMissing m1 download", "resolveMissing m1 ignore", "resolveMissing m1 remove")
@@ -500,11 +500,7 @@ func TestMissingFiles(t *testing.T) {
 
 	f.job("m1", "ignored", "Ignored until restart")
 	waitText(t, tt, "Ignored until restart")
-	found := false
-	for _, a := range tt.AccessAll() {
-		found = found || a.Name == "Sync now" && a.Disabled && a.Description == "Ignored until restart"
-	}
-	if !found {
+	if !rowDisabled(tt, "Docs", "Sync now", "Ignored until restart") {
 		t.Fatal("Sync now of an ignored folder is not disabled with a reason")
 	}
 }
@@ -514,8 +510,8 @@ func TestPausedMissingFolderHasNoReview(t *testing.T) {
 	f.mappings[0].Paused = true
 	f.job("m1", "missing", "Local files missing.")
 	tt := start(t, f)
-	waitText(t, tt, "Resume")
-	if tt.HasExactText("Review…") {
+	waitFor(t, tt, "Resume", func() bool { return menuItem(tt, "Docs", "Resume") })
+	if menuItem(tt, "Docs", "Review…") {
 		t.Fatal("a paused folder offers a decision the backend refuses")
 	}
 }
@@ -757,7 +753,11 @@ func TestFoldersAreNamedByServerPath(t *testing.T) {
 	waitFor(t, tt, "a closed dialog", func() bool { return !tt.HasExactText("Local files are missing") })
 	for _, step := range [][]string{{"Activity"}, {"Settings"}, {"Conflicts"}, {"Activity", "Review…"}} {
 		for _, label := range step {
-			click(t, tt, label)
+			if label == "Review…" {
+				rowAction(t, tt, "Docs", "Review…")
+			} else {
+				click(t, tt, label)
+			}
 		}
 		waitText(t, tt, "Docs")
 		if tt.HasText("Work:Docs") || tt.HasText("Local folder:") || tt.HasText("Path:") {

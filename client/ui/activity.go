@@ -1,6 +1,7 @@
 package ui
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,6 +12,24 @@ import (
 	mygoui "github.com/egoist/mygo/ui"
 	"kaliumdrive/client"
 )
+
+//go:embed tray_icon.png
+var trayIcon []byte
+
+// kaliumIcon is the kaliumdrive icon shown beside folders that have a sync connection.
+var kaliumIcon func() mygoui.ImageSource = func() mygoui.ImageSource {
+	src, err := mygoui.DecodeImage(trayIcon)
+	if err != nil {
+		return nil
+	}
+	return src
+}
+
+// connected reports whether folder f has an active sync connection to the server.
+func connected(m *model, f client.Mapping) bool {
+	state, _ := jobStatus(m, f)
+	return state == "running" || state == "waiting" || state == "done"
+}
 
 func activityPanel(m *model) {
 	mygoui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(10)).Children(func() {
@@ -163,9 +182,12 @@ func mappingRow(m *model, f client.Mapping) {
 	muted := style.Of(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	row := mygoui.Column().Style(style.Width(style.Fill), style.Gap(4), style.PaddingY(8))
 	// The same menu opens from the row's left menu button and from a right-click on the row.
-	row.ContextMenu(folderMenu(m, f))
+	row.PopoverMenu(folderMenu(m, f))
 	row.Children(func() {
-		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center)).Children(func() {
+		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center)).Children(func() {
+			if kaliumIcon != nil && connected(m, f) {
+				mygoui.Image(kaliumIcon).Style(style.Width(16), style.Height(16))
+			}
 			mygoui.Text(func() string { return folderName(m.accounts.Get(), f) }).Style(style.FontWeight(style.Bold))
 			mygoui.Show(func() bool { return stateWord(m, f) != "" }, func() {
 				mygoui.Badge(func() string { return stateWord(m, f) })
@@ -334,7 +356,11 @@ func folderMenu(m *model, f client.Mapping) func(*mygoui.Menu) {
 			editWhy = "Can't edit while syncing. Stop the sync first."
 		}
 		menu.Item("Edit").Disabled(broken || !known || busy).Tooltip(editWhy).OnClick(func() { openMappingForm(m, f.AccountID, &f) })
-		menu.Item("Choose folders").Disabled(broken).OnClick(func() { openFolderTree(m, f) })
+		chooseWhy := ""
+		if broken {
+			chooseWhy = brokenFolder
+		}
+		menu.Item("Choose folders").Disabled(broken).Tooltip(chooseWhy).OnClick(func() { openFolderTree(m, f) })
 		exclWhy := brokenFolder
 		if !broken {
 			exclWhy = "Files and folders that never sync"
