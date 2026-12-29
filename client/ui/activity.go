@@ -1,7 +1,6 @@
 package ui
 
 import (
-	_ "embed"
 	"errors"
 	"fmt"
 	"slices"
@@ -12,24 +11,6 @@ import (
 	mygoui "github.com/egoist/mygo/ui"
 	"kaliumdrive/client"
 )
-
-//go:embed tray_icon.png
-var trayIcon []byte
-
-// kaliumIcon is the kaliumdrive icon shown beside folders that have a sync connection.
-var kaliumIcon func() mygoui.ImageSource = func() mygoui.ImageSource {
-	src, err := mygoui.DecodeImage(trayIcon)
-	if err != nil {
-		return nil
-	}
-	return src
-}
-
-// connected reports whether folder f has an active sync connection to the server.
-func connected(m *model, f client.Mapping) bool {
-	state, _ := jobStatus(m, f)
-	return state == "running" || state == "waiting" || state == "done"
-}
 
 func activityPanel(m *model) {
 	mygoui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(12), style.Gap(10)).Children(func() {
@@ -181,13 +162,14 @@ func mappingRow(m *model, f client.Mapping) {
 		// Name on the left, ... menu on the right, same level as the name.
 		mygoui.Row().Style(style.Direction(style.Horizontal), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 			mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center)).Children(func() {
-				mygoui.Show(func() bool { return kaliumIcon != nil && connected(m, f) }, func() {
-					mygoui.Image(kaliumIcon).Style(style.Width(16), style.Height(16))
+				mygoui.Show(func() bool { return folderStatusIcon(m, f) != "" }, func() {
+					mygoui.Text(folderStatusIcon(m, f)).Style(style.FontSize(14))
 				})
 				mygoui.Text(func() string { return folderName(m.accounts.Get(), f) }).Style(style.FontWeight(style.Bold))
-				mygoui.Show(func() bool { return stateWord(m, f) != "" }, func() {
-					mygoui.Badge(func() string { return stateWord(m, f) })
-				})
+				sw := stateWord(m, f)
+				if sw != "" {
+					mygoui.Badge(func() string { return sw }).Style(style.FontSize(10))
+				}
 			})
 			// A plain ... button (no arrow); a left click opens the menu,
 			// as does a right-click on the row.
@@ -247,6 +229,34 @@ func stateWord(m *model, f client.Mapping) string {
 		if m.queue.Get().Planned[f.ID] {
 			return "Changes waiting"
 		}
+	}
+	return ""
+}
+
+// folderStatusIcon returns an emoji icon for the sync state of folder f.
+// It shows for every state so the user always sees the folder's sync status at a glance.
+func folderStatusIcon(m *model, f client.Mapping) string {
+	state, _ := jobStatus(m, f)
+	switch state {
+	case "error":
+		return "⚠"
+	case "paused":
+		return "⏸"
+	case "waiting":
+		return "⏳"
+	case "running":
+		return "🔄"
+	case "missing":
+		return "❓"
+	case "offline":
+		return "⚡"
+	case "checking":
+		return "🔍"
+	case "done":
+		if m.queue.Get().Planned[f.ID] {
+			return "📝"
+		}
+		return "✓"
 	}
 	return ""
 }
