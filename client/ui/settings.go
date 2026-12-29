@@ -201,20 +201,21 @@ func settingsPanel(m *model) {
 					})
 				}).Label("Proxy type")
 			})
-			mygoui.Show(func() bool { return proxyTypeSig.Get() == "http" }, func() {
+			manual := func() bool { return proxyTypeSig.Get() == "http" || proxyTypeSig.Get() == "socks5" }
+			mygoui.Show(manual, func() {
 				mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(12), style.Align(style.Center)).Children(func() {
 					mygoui.Text("Host")
-					mygoui.TextInput(proxyHostSig).Placeholder("proxy.example.org")
+					mygoui.TextInput(proxyHostSig).Placeholder("proxy.example.org").Style(style.Width(200))
 					mygoui.Text("Port")
-					mygoui.TextInput(proxyPortSig).Placeholder("8080")
+					mygoui.TextInput(proxyPortSig).Placeholder("8080").Style(style.Width(60))
 				})
 				mygoui.Checkbox(proxyNeedsAuthSig, "Authentication required").OnClick(func() {})
 				mygoui.Show(proxyNeedsAuthSig, func() {
 					mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(12), style.Align(style.Center)).Children(func() {
 						mygoui.Text("User name")
-						mygoui.TextInput(proxyUserSig)
+						mygoui.TextInput(proxyUserSig).Style(style.Width(150))
 						mygoui.Text("Password")
-						mygoui.TextInput(proxyPasswordSig).Password(true)
+						mygoui.TextInput(proxyPasswordSig).Password(true).Style(style.Width(150))
 					})
 				})
 			})

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/net/proxy"
 )
 
 type davResponse struct {
@@ -110,7 +112,18 @@ func httpClientForProxy(ctx context.Context, accountID, proxyType, proxyHost str
 		}
 		t.Proxy = http.ProxyURL(proxyURL)
 	case "socks5":
-		// Not supported by the standard library; fall back to no proxy.
+		var auth *proxy.Auth
+		if proxyUser != "" || proxyNeedsAuth {
+			auth = &proxy.Auth{User: proxyUser, Password: proxyPassword}
+		}
+		dialer, err := proxy.SOCKS5("tcp", net.JoinHostPort(proxyHost, strconv.Itoa(proxyPort)), auth, proxy.Direct)
+		if err != nil {
+			// Fall back to no proxy if SOCKS5 setup fails
+			break
+		}
+		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			return dialer.Dial(network, addr)
+		}
 	}
 
 	tlsConfig, err := tlsConfigForAccount(ctx, accountID)
