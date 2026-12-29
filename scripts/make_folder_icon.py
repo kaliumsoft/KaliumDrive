@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """Build a Windows folder icon with kaliumdrive badge overlay (bottom right).
 
-The .ico contains a Windows 11 folder icon with the kaliumdrive badge
-composited in the corner, mimicking a shell icon overlay. Sizes: 16, 32, 48, 256.
+The .ico contains the real Windows 11 folder icon with the kaliumdrive badge
+composited in the corner, mimicking a shell icon overlay. Sizes: 16, 32, 48, 64, 128, 256.
 
 Usage:
     python3 scripts/make_folder_icon.py
 
-Reads client/tray_icon.png (kalium badge) and writes client/folder_icon.ico.
+Reads client/tray_icon.png (kalium badge) and client/windows_folder.png
+(Windows 11 blank folder icon), writes client/folder_icon.ico.
 """
 from PIL import Image
-import os
 
 SRC_BADGE = "client/tray_icon.png"
-SRC_FOLDER = "client/windows_folder.png"  # Windows 11 blank folder icon   # Windows 11 blank folder (downloaded)
+SRC_FOLDER = "client/windows_folder.png"   # Windows 11 blank folder icon
 OUT = "client/folder_icon.ico"
 
 
@@ -22,7 +22,7 @@ def main() -> None:
     folder = Image.open(SRC_FOLDER).convert("RGBA")
 
     images = []
-    for size in (16, 32, 48, 256):
+    for size in (16, 32, 48, 64, 128, 256):
         # Scale the Windows folder icon to target size, preserving aspect.
         f = folder.resize((size, size), Image.LANCZOS)
 

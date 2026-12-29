@@ -1,0 +1,7 @@
+//
+// kaliumdrive.rc - Windows resource file for application icon
+//
+
+#include <windows.h>
+
+KALIUMDRIVE_ICON ICON "client/folder_icon.ico"

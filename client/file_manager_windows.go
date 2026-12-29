@@ -1,30 +1,15 @@
 package client
 
 import (
-	"bytes"
-	_ "embed"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
-
-//go:embed folder_icon.ico
-var folderIcon []byte
-
-// folderIconName is the .ico file written into each synced folder so Explorer
-// shows the kaliumdrive icon on it.
-const folderIconName = "kalium_folder.ico"
-
-// desktopIniContent is the desktop.ini that makes Explorer use the custom icon.
-const desktopIniContent = `[.ShellClassInfo]
-IconFile=kalium_folder.ico
-IconIndex=0
-`
 
 // Each sync folder is a shell folder in the navigation pane, registered for this user as Nextcloud
 // and OneDrive do it. packaging/windows.iss removes these keys on uninstall.
@@ -38,21 +23,13 @@ const (
 	pinnedValue  = "System.IsPinnedToNameSpaceTree"
 )
 
-// fileManagerIcon is the desktop program. The command line has its own exe, which would otherwise
-// change the recorded icon on every command.
-func fileManagerIcon() string {
-	exe, err := os.Executable()
-	if err != nil {
-		return ""
-	}
-	if strings.EqualFold(filepath.Base(exe), "kaliumdrive-cli.exe") {
-		desktopExe := filepath.Join(filepath.Dir(exe), "kaliumdrive.exe")
-		if _, err := os.Stat(desktopExe); err == nil {
-			exe = desktopExe
-		}
-	}
-	return exe + ",0"
-}
+// desktopIniContent is the desktop.ini that makes Explorer use the kaliumdrive.exe
+// itself as the folder icon. IconIndex=0 points to the first (and only) icon
+// resource embedded in the executable (see client/kaliumdrive.rc).
+const desktopIniContent = `[.ShellClassInfo]
+IconFile=%s
+IconIndex=0
+`
 
 // entryGUID formats a mapping ID as a GUID. The ID names keys that get deleted, so check it first.
 func entryGUID(id string) (string, error) {
@@ -84,6 +61,9 @@ func setFileManagerEntry(old *fileManagerEntry, e fileManagerEntry) ([]fileManag
 	}
 	if old != nil && old.ID != e.ID {
 		if err := removeFileManagerEntry(*old); err != nil {
+			return []fileManagerEntry{*old}, err
+		}
+		if err := removeFolderIcon(old.Path); err != nil {
 			return []fileManagerEntry{*old}, err
 		}
 	}
@@ -178,24 +158,19 @@ func fileManagerChanged() {
 	_, _, _ = windows.NewLazySystemDLL("shell32.dll").NewProc("SHChangeNotify").Call(assocChanged, idList, 0, 0)
 }
 
-// setFolderIcon writes kalium_folder.ico and desktop.ini into folder and marks
-// the folder as system so Explorer reads desktop.ini and applies the custom icon.
-// This is the Windows desktop.ini approach (no shell-extension DLL needed).
+// setFolderIcon writes desktop.ini into folder pointing to kaliumdrive.exe
+// as the icon source. Explorer reads desktop.ini and shows the exe's embedded
+// icon (IconIndex=0) on the folder. No separate .ico file is needed in the
+// synced folder.
 func setFolderIcon(folder string) error {
-	// Write the icon next to desktop.ini so IconFile is a simple relative name.
-	icoPath := filepath.Join(folder, folderIconName)
-	existing, err := os.ReadFile(icoPath)
-	if err != nil || !bytes.Equal(existing, folderIcon) {
-		if err := os.WriteFile(icoPath, folderIcon, 0o644); err != nil {
-			return err
-		}
+	exePath, err := os.Executable()
+	if err != nil {
+		return err
 	}
+	iniContent := fmt.Sprintf(desktopIniContent, exePath)
 	iniPath := filepath.Join(folder, "desktop.ini")
-	existing, err = os.ReadFile(iniPath)
-	if err != nil || string(existing) != desktopIniContent {
-		if err := os.WriteFile(iniPath, []byte(desktopIniContent), 0o644); err != nil {
-			return err
-		}
+	if err := os.WriteFile(iniPath, []byte(iniContent), 0o644); err != nil {
+		return err
 	}
 	// desktop.ini must be hidden+system so it doesn't clutter the folder.
 	if err := setFileAttributes(iniPath, windows.FILE_ATTRIBUTE_HIDDEN|windows.FILE_ATTRIBUTE_SYSTEM); err != nil && !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
@@ -208,11 +183,10 @@ func setFolderIcon(folder string) error {
 	return nil
 }
 
-// removeFolderIcon removes desktop.ini and kalium_folder.ico from folder and
-// clears the system attribute so the folder stops showing the custom icon.
+// removeFolderIcon removes desktop.ini from folder and clears the system
+// attribute so the folder stops showing the custom icon.
 func removeFolderIcon(folder string) error {
 	_ = os.Remove(filepath.Join(folder, "desktop.ini"))
-	_ = os.Remove(filepath.Join(folder, folderIconName))
 	folderPtr, err := windows.UTF16PtrFromString(folder)
 	if err != nil {
 		return err
@@ -233,4 +207,15 @@ func setFileAttributes(path string, attrs uint32) error {
 		return err
 	}
 	return windows.SetFileAttributes(pathPtr, attrs)
+}
+
+// fileManagerIcon returns the path to the kaliumdrive executable with ",0"
+// appended, for use as the DefaultIcon registry value pointing to the
+// embedded icon resource (index 0).
+func fileManagerIcon() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return exe + ",0"
 }
