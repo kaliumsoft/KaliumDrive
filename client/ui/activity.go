@@ -181,8 +181,9 @@ func resumeAllButton(m *model) {
 func mappingRow(m *model, f client.Mapping) {
 	muted := style.Of(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
 	row := mygoui.Column().Style(style.Width(style.Fill), style.Gap(4), style.PaddingY(8))
-	// The same menu opens from the row's left menu button and from a right-click on the row.
+	// The same menu opens from the row's left ... button and from a right-click on the row.
 	row.PopoverMenu(folderMenu(m, f))
+	row.ContextMenu(folderMenu(m, f))
 	row.Children(func() {
 		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center)).Children(func() {
 			if kaliumIcon != nil && connected(m, f) {
@@ -221,7 +222,19 @@ func mappingRow(m *model, f client.Mapping) {
 			})
 		})
 		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Start), style.Wrap(true)).Children(func() {
-			mygoui.MenuButton("⋮", folderMenu(m, f)).Style(smallButton)
+			jobButton(m, f)
+			// While it syncs or is paused, the button above already stops or resumes.
+			mygoui.Show(func() bool {
+				state, _ := jobStatus(m, f)
+				return !slices.Contains([]string{"paused", "running", "waiting", "offline"}, state)
+			}, func() {
+				mygoui.Button("Pause").Tooltip("Nothing runs until you resume").Style(smallButton).OnClick(func() { setPaused(m, f, true) })
+			})
+			folderButtons(m, f)
+			removeFolderButton(m, f)
+			// A plain ... button (no arrow), left aligned like the About tab's button, opens
+			// the same menu as a right-click on the row.
+			mygoui.Button("⋮").Style(smallButton).PopoverMenu(folderMenu(m, f))
 		})
 		mygoui.Row().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 	})
@@ -303,6 +316,79 @@ func jobMessage(m *model, f client.Mapping, size float32) {
 		})
 		mygoui.Text(func() string { _, rest := file(); return rest }).Style(line)
 	})
+}
+
+// jobButton is the one button of folder f that depends on its state.
+func jobButton(m *model, f client.Mapping) {
+	mygoui.DynamicOn(func() string {
+		state, _ := jobStatus(m, f)
+		return state
+	}, func(state string) {
+		syncNow := func() {
+			if _, err := service.SyncFolder(f.ID); err != nil {
+				mygo.Dialog.Error("Sync folder", err.Error())
+			}
+			m.reload()
+		}
+		switch state {
+		case "paused":
+			mygoui.Button("Resume").Style(smallButton).OnClick(func() { setPaused(m, f, false) })
+		case "running", "waiting":
+			mygoui.Button("Stop").Style(smallButton).OnClick(func() { setPaused(m, f, true) })
+		case "offline":
+			mygoui.Button("Retry now").Style(smallButton).OnClick(syncNow)
+			mygoui.Button("Stop").Style(smallButton).OnClick(func() { setPaused(m, f, true) })
+		case "missing":
+			mygoui.Button("Review…").Style(smallButton).OnClick(func() { m.reviewing.Set(&f) })
+		default:
+			sync := mygoui.Button("Sync now").Style(smallButton)
+			switch {
+			case f.Error != "":
+				sync.Disabled(true).Tooltip(brokenFolder)
+			case state == "ignored":
+				sync.Disabled(true).Tooltip("Ignored until restart")
+			default:
+				sync.OnClick(syncNow)
+			}
+		}
+	})
+}
+
+// folderButtons are what both lists offer to change a sync folder.
+func folderButtons(m *model, f client.Mapping) {
+	busy := func() bool {
+		state := m.queue.Get().Jobs[f.ID].State
+		return state == "running" || state == "waiting"
+	}
+	broken := f.Error != ""
+	why := func(other string) func() string {
+		return func() string {
+			if broken {
+				return brokenFolder
+			}
+			return other
+		}
+	}
+	_, _, known := serverPath(f)
+	edit := mygoui.Button("Edit").Style(smallButton)
+	edit.Disabled(func() bool { return broken || !known || busy() }).Tooltip(func() string {
+		switch {
+		case broken:
+			return brokenFolder
+		case !known:
+			return "The address of this folder cannot be read"
+		case busy():
+			return "Can't edit while syncing. Stop the sync first."
+		}
+		return ""
+	}).OnClick(func() { openMappingForm(m, f.AccountID, &f) })
+	mygoui.Button("Choose folders").Style(smallButton).Disabled(broken).Tooltip(why("")).OnClick(func() { openFolderTree(m, f) })
+	mygoui.Button(fmt.Sprintf("Exclusions (%d)", len(f.Exclusions))).Style(smallButton).Disabled(broken).
+		Tooltip(why("Files and folders that never sync")).OnClick(func() { openRules(m, &f) })
+}
+
+func removeFolderButton(m *model, f client.Mapping) {
+	lockWhile(mygoui.Button("Remove").Style(removeButton), m.removing, "A removal is running").OnClick(func() { removeMapping(m, f) })
 }
 
 // folderMenu builds the per-folder menu: stop/resume/retry/review/sync, pause, edit, choose
