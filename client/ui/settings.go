@@ -175,7 +175,7 @@ func settingsPanel(m *model) {
 		mygoui.Dialog(open, func(panel mygoui.Element) {
 			panel.Style(style.Width(520), style.Padding(16), style.Gap(8))
 			mygoui.Text(title).Style(style.FontWeight(style.Bold), style.FontSize(16))
-			accountForm(serverSig, usernameSig, passwordSig, aliasSig, showPassword, editing.Get() != "", func() {
+			accountForm(serverSig, usernameSig, passwordSig, aliasSig, showPassword, editing.Peek() != "", func() {
 				if showPassword.Get() {
 					saveAccount(title, open)
 				} else {
@@ -364,44 +364,43 @@ func sslCertificatePanel(m *model) {
 		}
 		return false
 	}
-	if !hasPending() {
-		return
-	}
-	heading("SSL certificates")
-	mygoui.Text("The following server certificates could not be verified. Approve them to trust the connection.").Style(muted)
-	mygoui.For(m.accounts, func(a client.Account) string { return a.ID }, func(a client.Account) {
-		certs, err := service.SSLPendingCerts(a.ID)
-		if err != nil || len(certs) == 0 {
-			return
-		}
-		mygoui.Column().Style(style.Width(style.Fill), style.PaddingY(6)).Children(func() {
-			mygoui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
-				name := a.Alias
-				if name == "" {
-					name = a.Username + " @ " + a.Server
-				}
-				mygoui.Text(name).Style(style.FontWeight(style.Bold), style.FontSize(15))
-				mygoui.Text(a.Server).Style(muted)
-				for i, certB64 := range certs {
-					certIdx := i
-					der, decodeErr := base64.StdEncoding.DecodeString(certB64)
-					fingerprint := "?"
-					if decodeErr == nil {
-						if cert, parseErr := x509.ParseCertificate(der); parseErr == nil {
-							fingerprint = fmt.Sprintf("%x", cert.Signature)[:16]
-						}
+	mygoui.Show(hasPending, func() {
+		heading("SSL certificates")
+		mygoui.Text("The following server certificates could not be verified. Approve them to trust the connection.").Style(muted)
+		mygoui.For(m.accounts, func(a client.Account) string { return a.ID }, func(a client.Account) {
+			certs, err := service.SSLPendingCerts(a.ID)
+			if err != nil || len(certs) == 0 {
+				return
+			}
+			mygoui.Column().Style(style.Width(style.Fill), style.PaddingY(6)).Children(func() {
+				mygoui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
+					name := a.Alias
+					if name == "" {
+						name = a.Username + " @ " + a.Server
 					}
-					mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center)).Children(func() {
-						mygoui.Text("Certificate " + strconv.Itoa(certIdx+1) + " (" + fingerprint + ")")
-						mygoui.Button("Trust").Style(smallButton).OnClick(func() {
-							if err := service.ApproveSSLCert(a.ID, certIdx); err != nil {
-								mygo.Dialog.Error("SSL certificate", err.Error())
-								return
+					mygoui.Text(name).Style(style.FontWeight(style.Bold), style.FontSize(15))
+					mygoui.Text(a.Server).Style(muted)
+					for i, certB64 := range certs {
+						certIdx := i
+						der, decodeErr := base64.StdEncoding.DecodeString(certB64)
+						fingerprint := "?"
+						if decodeErr == nil {
+							if cert, parseErr := x509.ParseCertificate(der); parseErr == nil {
+								fingerprint = fmt.Sprintf("%x", cert.Signature)[:16]
 							}
-							m.reload()
+						}
+						mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center)).Children(func() {
+							mygoui.Text("Certificate " + strconv.Itoa(certIdx+1) + " (" + fingerprint + ")")
+							mygoui.Button("Trust").Style(smallButton).OnClick(func() {
+								if err := service.ApproveSSLCert(a.ID, certIdx); err != nil {
+									mygo.Dialog.Error("SSL certificate", err.Error())
+									return
+								}
+								m.reload()
+							})
 						})
-					})
-				}
+					}
+				})
 			})
 		})
 	})
