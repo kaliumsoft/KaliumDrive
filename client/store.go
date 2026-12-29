@@ -24,10 +24,16 @@ import (
 )
 
 type Account struct {
-	ID       string `json:"id"`
-	Server   string `json:"server"`
-	Username string `json:"username"`
-	Alias    string `json:"alias"`
+	ID             string `json:"id"`
+	Server         string `json:"server"`
+	Username       string `json:"username"`
+	Alias          string `json:"alias"`
+	ProxyType      string `json:"proxyType"` // "none", "system", "http", "socks5"
+	ProxyHost      string `json:"proxyHost"`
+	ProxyPort      int    `json:"proxyPort"`
+	ProxyUser      string `json:"proxyUser"`
+	ProxyPassword  string `json:"proxyPassword"`
+	ProxyNeedsAuth bool   `json:"proxyNeedsAuth"`
 }
 type Mapping struct {
 	ID          string   `json:"id"`
@@ -106,6 +112,24 @@ func openDB(ctx context.Context) (*sql.DB, error) {
 	}
 	if err == nil {
 		err = ensureColumn(ctx, db, "accounts", "alias", "TEXT NOT NULL DEFAULT ''")
+	}
+	if err == nil {
+		err = ensureColumn(ctx, db, "accounts", "proxy_type", "TEXT NOT NULL DEFAULT 'none'")
+	}
+	if err == nil {
+		err = ensureColumn(ctx, db, "accounts", "proxy_host", "TEXT NOT NULL DEFAULT ''")
+	}
+	if err == nil {
+		err = ensureColumn(ctx, db, "accounts", "proxy_port", "INTEGER NOT NULL DEFAULT 0")
+	}
+	if err == nil {
+		err = ensureColumn(ctx, db, "accounts", "proxy_user", "TEXT NOT NULL DEFAULT ''")
+	}
+	if err == nil {
+		err = ensureColumn(ctx, db, "accounts", "proxy_password", "TEXT NOT NULL DEFAULT ''")
+	}
+	if err == nil {
+		err = ensureColumn(ctx, db, "accounts", "proxy_needs_auth", "INTEGER NOT NULL DEFAULT 0")
 	}
 	if err != nil {
 		db.Close()
@@ -218,6 +242,18 @@ func setSetting(ctx context.Context, key, value string) error {
 	return err
 }
 
+// renameFile stores a rename intent for a mapping: the new relative path that the local
+// file should be renamed to. The sync run picks it up on the next pass.
+func renameFile(ctx context.Context, mappingID, newRelativePath string) error {
+	db, e := openMappingDB(ctx, mappingID)
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	_, err := db.ExecContext(ctx, "INSERT OR REPLACE INTO state(key,value) VALUES('rename_to',?)", newRelativePath)
+	return err
+}
+
 func ensureColumn(ctx context.Context, db *sql.DB, table, column, definition string) error {
 	rows, err := storage.QueryRows(ctx, db, "PRAGMA table_info("+table+")")
 	if err != nil {
@@ -245,15 +281,69 @@ func accounts(ctx context.Context) ([]Account, error) {
 		return nil, e
 	}
 	defer db.Close()
-	r, e := storage.QueryRows(ctx, db, "SELECT id,server,username,alias FROM accounts ORDER BY username")
+	r, e := storage.QueryRows(ctx, db, "SELECT id,server,username,alias,proxy_type,proxy_host,proxy_port,proxy_user,proxy_password,proxy_needs_auth FROM accounts ORDER BY username")
 	if e != nil {
 		return nil, e
 	}
 	out := make([]Account, 0, len(r))
 	for _, v := range r {
-		out = append(out, Account{v[0].(string), v[1].(string), v[2].(string), v[3].(string)})
+		proxyPort := 0
+		if p, ok := v[6].(int64); ok {
+			proxyPort = int(p)
+		}
+		proxyNeedsAuth := false
+		if n, ok := v[9].(int64); ok && n != 0 {
+			proxyNeedsAuth = true
+		}
+		out = append(out, Account{
+			ID:             v[0].(string),
+			Server:         v[1].(string),
+			Username:       v[2].(string),
+			Alias:          v[3].(string),
+			ProxyType:      v[4].(string),
+			ProxyHost:      v[5].(string),
+			ProxyPort:      proxyPort,
+			ProxyUser:      v[7].(string),
+			ProxyPassword:  v[8].(string),
+			ProxyNeedsAuth: proxyNeedsAuth,
+		})
 	}
 	return out, nil
+}
+
+// AccountProxySettings returns the proxy settings of account id.
+func AccountProxySettings(ctx context.Context, id string) (proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool, err error) {
+	db, e := openDB(ctx)
+	if e != nil {
+		return "", "", 0, "", "", false, e
+	}
+	defer db.Close()
+	var pt, ph, pu, pp string
+	var pport int64
+	var pna int64
+	err = db.QueryRowContext(ctx, "SELECT proxy_type,proxy_host,proxy_port,proxy_user,proxy_password,proxy_needs_auth FROM accounts WHERE id=?", id).Scan(&pt, &ph, &pport, &pu, &pp, &pna)
+	if err != nil {
+		return "", "", 0, "", "", false, err
+	}
+	if pna != 0 {
+		proxyNeedsAuth = true
+	}
+	return pt, ph, int(pport), pu, pp, proxyNeedsAuth, nil
+}
+
+// SetAccountProxySettings saves the proxy settings of account id.
+func SetAccountProxySettings(ctx context.Context, id, proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool) error {
+	db, e := openDB(ctx)
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	pna := 0
+	if proxyNeedsAuth {
+		pna = 1
+	}
+	_, err := db.ExecContext(ctx, "UPDATE accounts SET proxy_type=?,proxy_host=?,proxy_port=?,proxy_user=?,proxy_password=?,proxy_needs_auth=? WHERE id=?", proxyType, proxyHost, proxyPort, proxyUser, proxyPassword, pna, id)
+	return err
 }
 func mappings(ctx context.Context) ([]Mapping, error) { return readMappings(ctx, "") }
 func readMappings(ctx context.Context, id string) ([]Mapping, error) {
@@ -642,7 +732,7 @@ func changeAccount(ctx context.Context, id string, next *Account, password strin
 		if len(r) == 0 {
 			return errors.New("account does not exist")
 		}
-		old := Account{id, r[0][0].(string), r[0][1].(string), r[0][2].(string)}
+		old := Account{ID: id, Server: r[0][0].(string), Username: r[0][1].(string), Alias: r[0][2].(string)}
 		// Only syncs on this account's server block the change.
 		lock := serverLock(old.Server)
 		if !lock.TryLock() {

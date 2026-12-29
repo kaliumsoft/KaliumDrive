@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -116,6 +117,73 @@ func (Service) SetStartAtLogin(enabled bool) error {
 		return fmt.Errorf("change start at sign-in: %w", err)
 	}
 	return nil
+}
+
+func (Service) AccountProxySettings(id string) (proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool, err error) {
+	return AccountProxySettings(context.Background(), id)
+}
+
+func (Service) SetAccountProxySettings(id, proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool) error {
+	return SetAccountProxySettings(context.Background(), id, proxyType, proxyHost, proxyPort, proxyUser, proxyPassword, proxyNeedsAuth)
+}
+
+func (Service) SSLPendingCerts(accountID string) ([]string, error) {
+	return loadPendingSSLCerts(context.Background(), accountID)
+}
+
+func (Service) ApproveSSLCert(accountID string, certIndex int) error {
+	return approvePendingSSLCert(context.Background(), accountID, certIndex)
+}
+
+func (Service) RenameFile(mappingID, newRelativePath string) error {
+	return renameFile(context.Background(), mappingID, newRelativePath)
+}
+
+// reloadSoon is set by the UI to trigger a settings/data reload when push signals a change.
+var reloadSoon func()
+
+// SetReloadSoon lets the UI register a callback that push can invoke to refresh the UI.
+func SetReloadSoon(fn func()) {
+	reloadSoon = fn
+}
+
+func (Service) StartPush(accountID string) error {
+	// Find the account and its password, then start the push client.
+	accs, err := accounts(context.Background())
+	if err != nil {
+		return err
+	}
+	var a *Account
+	for i := range accs {
+		if accs[i].ID == accountID {
+			a = &accs[i]
+			break
+		}
+	}
+	if a == nil {
+		return errors.New("account not found")
+	}
+	pwd, err := loadCredential(accountID)
+	if err != nil {
+		return err
+	}
+	StartPush(context.Background(), *a, pwd, func() {
+		// Push notified a change: reload the UI.
+		// The sync loop already polls; push just makes it more responsive.
+		if reloadSoon != nil {
+			reloadSoon()
+		}
+	})
+	return nil
+}
+
+func (Service) StopPush(accountID string) error {
+	StopPush(accountID)
+	return nil
+}
+
+func (Service) LoadCredential(accountID string) ([]byte, error) {
+	return loadCredential(accountID)
 }
 
 // appConfigName is the config folder name, fixed for every build name.

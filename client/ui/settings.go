@@ -1,9 +1,12 @@
 package ui
 
 import (
+	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -22,6 +25,12 @@ func settingsPanel(m *model) {
 	passwordSig := mygoui.NewSignal("")
 	aliasSig := mygoui.NewSignal("")
 	showPassword := mygoui.NewSignal(false) // a new account asks for them only on request
+	proxyTypeSig := mygoui.NewSignal("none")
+	proxyHostSig := mygoui.NewSignal("")
+	proxyPortSig := mygoui.NewSignal("8080")
+	proxyUserSig := mygoui.NewSignal("")
+	proxyPasswordSig := mygoui.NewSignal("")
+	proxyNeedsAuthSig := mygoui.NewSignal(false)
 	saving := mygoui.NewSignal(false)
 	signingIn := mygoui.NewSignal(false)
 	form, signIns := 0, 0 // count the openings of the account dialogs and the browser sign-ins
@@ -36,6 +45,24 @@ func settingsPanel(m *model) {
 		passwordSig.Set("")
 		oldServer, oldUsername = server, username
 		showPassword.Set(id != "")
+		if id != "" {
+			proxyType, proxyHost, proxyPort, proxyUser, proxyPassword, proxyNeedsAuth, err := service.AccountProxySettings(id)
+			if err == nil {
+				proxyTypeSig.Set(proxyType)
+				proxyHostSig.Set(proxyHost)
+				proxyPortSig.Set(strconv.Itoa(proxyPort))
+				proxyUserSig.Set(proxyUser)
+				proxyPasswordSig.Set(proxyPassword)
+				proxyNeedsAuthSig.Set(proxyNeedsAuth)
+			}
+		} else {
+			proxyTypeSig.Set("none")
+			proxyHostSig.Set("")
+			proxyPortSig.Set("8080")
+			proxyUserSig.Set("")
+			proxyPasswordSig.Set("")
+			proxyNeedsAuthSig.Set(false)
+		}
 		open.Set(true)
 	}
 	saveAccount := func(title string, open *mygoui.Signal[bool]) {
@@ -68,6 +95,31 @@ func settingsPanel(m *model) {
 			}
 			if mine == form {
 				open.Set(false)
+			}
+			// Save proxy settings for the account.
+			if id != "" {
+				proxyPort := 8080
+				if p, err := strconv.Atoi(proxyPortSig.Get()); err == nil {
+					proxyPort = p
+				}
+				if err := service.SetAccountProxySettings(
+					id,
+					proxyTypeSig.Get(),
+					proxyHostSig.Get(),
+					proxyPort,
+					proxyUserSig.Get(),
+					proxyPasswordSig.Get(),
+					proxyNeedsAuthSig.Get(),
+				); err != nil {
+					mygo.Dialog.Error(title, "Account saved, but proxy settings failed: "+err.Error())
+					return
+				}
+			}
+			// Start push notifications for the account (best effort).
+			if id != "" {
+				go func() {
+					_ = service.StartPush(id)
+				}()
 			}
 			mygoui.Current().Toast("Account saved.")
 			m.reload()
@@ -132,6 +184,40 @@ func settingsPanel(m *model) {
 			})
 			muted := style.Of(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
 			mygoui.Text("The password is stored in your system vault, or in a permissions-restricted config file when no vault is available. HTTP sends credentials and files without encryption.").Style(muted)
+
+			mygoui.Text("Proxy").Style(style.FontWeight(style.Bold), style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+			mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(12), style.Align(style.Center)).Children(func() {
+				mygoui.Text("Proxy type")
+				mygoui.RadioGroup(func() {
+					mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(12)).Children(func() {
+						for _, c := range [][2]string{
+							{"none", "No proxy"},
+							{"system", "System proxy"},
+							{"http", "HTTP proxy"},
+							{"socks5", "SOCKS5 proxy"},
+						} {
+							mygoui.Radio(proxyTypeSig, c[0], c[1])
+						}
+					})
+				}).Label("Proxy type")
+			})
+			mygoui.Show(func() bool { return proxyTypeSig.Get() == "http" }, func() {
+				mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(12), style.Align(style.Center)).Children(func() {
+					mygoui.Text("Host")
+					mygoui.TextInput(proxyHostSig).Placeholder("proxy.example.org")
+					mygoui.Text("Port")
+					mygoui.TextInput(proxyPortSig).Placeholder("8080")
+				})
+				mygoui.Checkbox(proxyNeedsAuthSig, "Authentication required").OnClick(func() {})
+				mygoui.Show(proxyNeedsAuthSig, func() {
+					mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(12), style.Align(style.Center)).Children(func() {
+						mygoui.Text("User name")
+						mygoui.TextInput(proxyUserSig)
+						mygoui.Text("Password")
+						mygoui.TextInput(proxyPasswordSig).Password(true)
+					})
+				})
+			})
 			mygoui.Show(signingIn, func() {
 				mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center)).Children(func() {
 					mygoui.Text("Waiting for the browser…").Style(style.TextColor(style.Palette.TextMuted))
@@ -212,6 +298,7 @@ func settingsPanel(m *model) {
 			})
 			trayHideCheckbox()
 			fileManagerCheckbox()
+			sslCertificatePanel(m)
 
 			accountDialog(addOpen, "Add account", "Add")
 			accountDialog(editOpen, "Edit account", "Save")
@@ -258,6 +345,64 @@ func trayHideCheckbox() {
 			return
 		}
 		on.Set(want)
+	})
+}
+
+// sslCertificatePanel shows TLS certificates that await user approval, per account.
+func sslCertificatePanel(m *model) {
+	muted := style.Of(style.FontSize(11), style.TextColor(style.Palette.TextMuted))
+	heading := func(text string) {
+		mygoui.Text(text).Style(style.FontWeight(style.Bold), style.FontSize(14), style.TextColor(style.Palette.TextMuted))
+	}
+	hasPending := func() bool {
+		for _, a := range m.accounts.Get() {
+			certs, err := service.SSLPendingCerts(a.ID)
+			if err == nil && len(certs) > 0 {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasPending() {
+		return
+	}
+	heading("SSL certificates")
+	mygoui.Text("The following server certificates could not be verified. Approve them to trust the connection.").Style(muted)
+	mygoui.For(m.accounts, func(a client.Account) string { return a.ID }, func(a client.Account) {
+		certs, err := service.SSLPendingCerts(a.ID)
+		if err != nil || len(certs) == 0 {
+			return
+		}
+		mygoui.Column().Style(style.Width(style.Fill), style.PaddingY(6)).Children(func() {
+			mygoui.Column().Style(style.Width(style.Fill), style.Padding(12), style.Gap(8), style.BorderWidth(1), style.BorderColor(style.Palette.Border), style.Radius(8)).Children(func() {
+				name := a.Alias
+				if name == "" {
+					name = a.Username + " @ " + a.Server
+				}
+				mygoui.Text(name).Style(style.FontWeight(style.Bold), style.FontSize(15))
+				mygoui.Text(a.Server).Style(muted)
+				for i, certB64 := range certs {
+					certIdx := i
+					der, decodeErr := base64.StdEncoding.DecodeString(certB64)
+					fingerprint := "?"
+					if decodeErr == nil {
+						if cert, parseErr := x509.ParseCertificate(der); parseErr == nil {
+							fingerprint = fmt.Sprintf("%x", cert.Signature)[:16]
+						}
+					}
+					mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(8), style.Align(style.Center)).Children(func() {
+						mygoui.Text("Certificate " + strconv.Itoa(certIdx+1) + " (" + fingerprint + ")")
+						mygoui.Button("Trust").Style(smallButton).OnClick(func() {
+							if err := service.ApproveSSLCert(a.ID, certIdx); err != nil {
+								mygo.Dialog.Error("SSL certificate", err.Error())
+								return
+							}
+							m.reload()
+						})
+					})
+				}
+			})
+		})
 	})
 }
 

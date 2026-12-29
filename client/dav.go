@@ -2,10 +2,15 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"database/sql"
+	"encoding/base64"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -85,6 +90,239 @@ var davClient = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
+// httpClientForProxy returns an HTTP client that uses the given proxy settings and trusts
+// the account's approved TLS certificates. proxyType is "none", "system", "http", or "socks5".
+func httpClientForProxy(ctx context.Context, accountID, proxyType, proxyHost string, proxyPort int, proxyUser, proxyPassword string, proxyNeedsAuth bool) *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.MaxIdleConnsPerHost = listWorkers * MaxFoldersPerServer
+
+	switch proxyType {
+	case "system":
+		t.Proxy = http.ProxyFromEnvironment
+	case "http":
+		host := proxyHost
+		if proxyPort > 0 {
+			host = net.JoinHostPort(proxyHost, strconv.Itoa(proxyPort))
+		}
+		proxyURL := &url.URL{Scheme: "http", Host: host}
+		if proxyUser != "" || proxyNeedsAuth {
+			proxyURL.User = url.UserPassword(proxyUser, proxyPassword)
+		}
+		t.Proxy = http.ProxyURL(proxyURL)
+	case "socks5":
+		// Not supported by the standard library; fall back to no proxy.
+	}
+
+	tlsConfig, err := tlsConfigForAccount(ctx, accountID)
+	if err == nil {
+		t.TLSClientConfig = tlsConfig
+	}
+
+	return &http.Client{
+		Transport:     countingTransport{t},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+// sslError is returned when a TLS certificate cannot be verified and has not been approved by the user.
+type sslError struct {
+	accountID string
+	certs     []*x509.Certificate
+	errs      []error
+}
+
+func (e *sslError) Error() string {
+	if len(e.errs) > 0 {
+		return e.errs[0].Error()
+	}
+	return "TLS certificate verification failed"
+}
+
+// Approved certs are stored in settings.db under registry_state with key "approved_cert_<accountID>".
+// Value is a comma-separated list of base64-encoded DER certificates.
+
+func storeApprovedCert(ctx context.Context, accountID string, certDER []byte) error {
+	db, e := openDB(ctx)
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	key := "approved_cert_" + accountID
+	var existing string
+	err := db.QueryRowContext(ctx, "SELECT value FROM registry_state WHERE key=?", key).Scan(&existing)
+	if errors.Is(err, sql.ErrNoRows) {
+		existing = ""
+	} else if err != nil {
+		return err
+	}
+	b64 := base64.StdEncoding.EncodeToString(certDER)
+	if existing != "" {
+		b64 = existing + "," + b64
+	}
+	_, err = db.ExecContext(ctx, "INSERT OR REPLACE INTO registry_state(key,value) VALUES(?,?)", key, b64)
+	return err
+}
+
+func loadApprovedCerts(ctx context.Context, accountID string) ([][]byte, error) {
+	db, e := openDB(ctx)
+	if e != nil {
+		return nil, e
+	}
+	defer db.Close()
+	var existing string
+	err := db.QueryRowContext(ctx, "SELECT value FROM registry_state WHERE key=?", "approved_cert_"+accountID).Scan(&existing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	parts := strings.Split(existing, ",")
+	out := make([][]byte, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		der, err := base64.StdEncoding.DecodeString(p)
+		if err != nil {
+			continue
+		}
+		out = append(out, der)
+	}
+	return out, nil
+}
+
+// storePendingSSLCert saves a certificate DER that awaits user approval.
+func storePendingSSLCert(ctx context.Context, accountID string, certDER []byte) error {
+	db, e := openDB(ctx)
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	key := "ssl_pending_" + accountID
+	var existing string
+	err := db.QueryRowContext(ctx, "SELECT value FROM registry_state WHERE key=?", key).Scan(&existing)
+	if errors.Is(err, sql.ErrNoRows) {
+		existing = ""
+	} else if err != nil {
+		return err
+	}
+	b64 := base64.StdEncoding.EncodeToString(certDER)
+	if existing != "" {
+		b64 = existing + "," + b64
+	}
+	_, err = db.ExecContext(ctx, "INSERT OR REPLACE INTO registry_state(key,value) VALUES(?,?)", key, b64)
+	return err
+}
+
+// loadPendingSSLCerts returns the base64-encoded DER certificates awaiting user approval.
+func loadPendingSSLCerts(ctx context.Context, accountID string) ([]string, error) {
+	db, e := openDB(ctx)
+	if e != nil {
+		return nil, e
+	}
+	defer db.Close()
+	var existing string
+	err := db.QueryRowContext(ctx, "SELECT value FROM registry_state WHERE key=?", "ssl_pending_"+accountID).Scan(&existing)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	parts := strings.Split(existing, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// approvePendingSSLCert moves certificate at index from pending to approved, then removes it from pending.
+func approvePendingSSLCert(ctx context.Context, accountID string, certIndex int) error {
+	certs, err := loadPendingSSLCerts(ctx, accountID)
+	if err != nil {
+		return err
+	}
+	if certIndex < 0 || certIndex >= len(certs) {
+		return errors.New("certificate index out of range")
+	}
+	der, err := base64.StdEncoding.DecodeString(certs[certIndex])
+	if err != nil {
+		return err
+	}
+	if err := storeApprovedCert(ctx, accountID, der); err != nil {
+		return err
+	}
+	// Remove from pending.
+	remaining := append(certs[:certIndex], certs[certIndex+1:]...)
+	db, e := openDB(ctx)
+	if e != nil {
+		return e
+	}
+	defer db.Close()
+	key := "ssl_pending_" + accountID
+	if len(remaining) == 0 {
+		_, err = db.ExecContext(ctx, "DELETE FROM registry_state WHERE key=?", key)
+	} else {
+		_, err = db.ExecContext(ctx, "INSERT OR REPLACE INTO registry_state(key,value) VALUES(?,?)", key, strings.Join(remaining, ","))
+	}
+	return err
+}
+
+// tlsConfigForAccount returns a TLS config that trusts approved certs and reports unverifiable ones as sslError.
+func tlsConfigForAccount(ctx context.Context, accountID string) (*tls.Config, error) {
+	approvedDER, err := loadApprovedCerts(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	approved := make([]*x509.Certificate, 0, len(approvedDER))
+	for _, der := range approvedDER {
+		cert, err := x509.ParseCertificate(der)
+		if err == nil {
+			approved = append(approved, cert)
+		}
+	}
+	return &tls.Config{
+		InsecureSkipVerify: true, // we do our own verification in VerifyPeerCertificate
+		VerifyPeerCertificate: func(rawCerts [][]byte, verifiedChains [][]*x509.Certificate) error {
+			// If the normal verification succeeded, all good.
+			if len(verifiedChains) > 0 {
+				return nil
+			}
+			// Check if any of the raw certs are approved.
+			for _, raw := range rawCerts {
+				cert, err := x509.ParseCertificate(raw)
+				if err != nil {
+					continue
+				}
+				for _, a := range approved {
+					if cert.Equal(a) {
+						return nil
+					}
+				}
+			}
+			// Build sslError from the raw certs.
+			certs := make([]*x509.Certificate, 0, len(rawCerts))
+			errs := make([]error, 0, len(rawCerts))
+			for _, raw := range rawCerts {
+				cert, err := x509.ParseCertificate(raw)
+				if err != nil {
+					errs = append(errs, err)
+					continue
+				}
+				certs = append(certs, cert)
+				errs = append(errs, errors.New("certificate not approved by user"))
+			}
+			return &sslError{accountID: accountID, certs: certs, errs: errs}
+		},
+	}, nil
+}
+
 func (Service) RemoteFolders(accountID, relative string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -106,7 +344,11 @@ func (Service) RemoteFolders(accountID, relative string) ([]string, error) {
 		}
 		defer clear(pwd)
 		target = ensureSlash(target)
-		entries, _, err := listFolder(ctx, davClient, account, pwd, target, target)
+		c := davClient
+		if account.ProxyType != "" && account.ProxyType != "none" {
+			c = httpClientForProxy(ctx, account.ID, account.ProxyType, account.ProxyHost, account.ProxyPort, account.ProxyUser, account.ProxyPassword, account.ProxyNeedsAuth)
+		}
+		entries, _, err := listFolder(ctx, c, account, pwd, target, target)
 		if err != nil {
 			return nil, err
 		}
