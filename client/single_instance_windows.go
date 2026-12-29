@@ -21,7 +21,7 @@ func fLock(f *os.File) error {
 	var overlapped syscall.Overlapped
 	ret, _, _ := procLockFileEx.Call(
 		uintptr(f.Fd()),
-		2, // LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY
+		3, // LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY
 		0, // Reserved
 		1, // NumberOfBytesToLockLow
 		0, // NumberOfBytesToLockHigh
