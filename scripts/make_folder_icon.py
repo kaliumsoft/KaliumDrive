@@ -10,7 +10,7 @@ Usage:
 Reads client/tray_icon.png and writes client/folder_icon.ico.
 """
 from PIL import Image, ImageDraw
-import os
+
 
 SRC = "client/tray_icon.png"
 OUT = "client/folder_icon.ico"
@@ -19,53 +19,54 @@ OUT = "client/folder_icon.ico"
 def draw_folder(size: int) -> Image.Image:
     """Draw a Windows-style folder icon on transparent canvas.
 
-    Windows folder: yellow folder body, darker tab at top-left,
-    subtle darker bottom edge for depth.
+    Matches the Windows 10/11 folder look: yellow folder body, darker tab at
+    top-left, subtle edge definition for depth.
     """
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
 
-    pad = max(1, size // 12)            # padding around edges
-    tab_h = max(2, int(size * 0.26))    # tab height
-    tab_w = max(4, int(size * 0.34))    # tab width (the protruding part)
+    # Proportions tuned to look like the Windows folder icon.
+    pad = max(1, size // 10)
+    tab_h = max(2, int(size * 0.24))
+    tab_w = max(4, int(size * 0.30))
     body_top = pad + tab_h
     body_bottom = size - pad
 
-    # Colors matching Windows 10/11 yellow folder
+    # Colors matching Windows yellow folder.
     body_color = (255, 199, 74, 255)        # folder body yellow
-    tab_color = (253, 186, 64, 255)         # tab slightly lighter
-    tab_edge = (221, 157, 50, 255)          # tab edge
-    body_edge = (208, 156, 43, 255)         # body edge
-    shadow = (180, 130, 30, 255)            # bottom edge shadow
+    tab_color = (255, 213, 116, 255)        # tab slightly lighter
+    tab_edge = (217, 157, 50, 255)          # tab edge
+    body_edge = (201, 147, 43, 255)         # body edge
+    bottom_shadow = (178, 128, 30, 255)     # bottom edge shadow for depth
 
-    # Tab (protrudes at top-left)
+    # Tab (protrudes at top-left).
     d.rectangle(
         [pad, pad, pad + tab_w, body_top - 1],
         fill=tab_color,
         outline=tab_edge,
         width=max(1, size // 64),
     )
-    # Body (rectangle below tab, extending to right edge)
-    d.rectangle(
-        [pad + tab_w, body_top, size - pad - 1, body_bottom - 1],
-        fill=body_color,
-        outline=body_edge,
-        width=max(1, size // 64),
-    )
-    # Left side of body below tab (connects tab to body)
+    # Left side of body below tab.
     d.rectangle(
         [pad, body_top, pad + tab_w - 1, body_bottom - 1],
         fill=body_color,
         outline=body_edge,
         width=max(1, size // 64),
     )
-    # Bottom edge shadow line
-    d.line(
-        [pad, body_bottom - 1, size - pad - 1, body_bottom - 1],
-        fill=shadow,
+    # Main body rectangle.
+    d.rectangle(
+        [pad + tab_w, body_top, size - pad - 1, body_bottom - 1],
+        fill=body_color,
+        outline=body_edge,
         width=max(1, size // 64),
     )
-    # Right edge
+    # Bottom shadow line for depth.
+    d.line(
+        [pad, body_bottom - 1, size - pad - 1, body_bottom - 1],
+        fill=bottom_shadow,
+        width=max(1, size // 48),
+    )
+    # Right edge.
     d.line(
         [size - pad - 1, body_top, size - pad - 1, body_bottom - 1],
         fill=body_edge,
@@ -79,12 +80,12 @@ def composite_badge(folder: Image.Image, badge: Image.Image) -> Image.Image:
     """Paste the kalium badge into the bottom-right corner of the folder,
     mimicking a Windows shell icon overlay."""
     fw, fh = folder.size
-    # Badge size: about 35% of icon size
-    badge_w = max(2, int(fw * 0.35))
-    badge_h = max(2, int(fh * 0.35))
+    # Badge size: about 38% of icon size for good visibility at small sizes.
+    badge_w = max(2, int(fw * 0.38))
+    badge_h = max(2, int(fh * 0.38))
     badge = badge.resize((badge_w, badge_h), Image.LANCZOS)
 
-    margin = max(1, fw // 24)
+    margin = max(1, fw // 20)
     x = fw - badge_w - margin
     y = fh - badge_h - margin
 
