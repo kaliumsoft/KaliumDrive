@@ -181,9 +181,9 @@ func mappingRow(m *model, f client.Mapping) {
 		// Name on the left, ... menu on the right, same level as the name.
 		mygoui.Row().Style(style.Direction(style.Horizontal), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 			mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center)).Children(func() {
-				if kaliumIcon != nil && connected(m, f) {
+				mygoui.Show(func() bool { return kaliumIcon != nil && connected(m, f) }, func() {
 					mygoui.Image(kaliumIcon).Style(style.Width(16), style.Height(16))
-				}
+				})
 				mygoui.Text(func() string { return folderName(m.accounts.Get(), f) }).Style(style.FontWeight(style.Bold))
 				mygoui.Show(func() bool { return stateWord(m, f) != "" }, func() {
 					mygoui.Badge(func() string { return stateWord(m, f) })
