@@ -227,7 +227,7 @@ func Run(license string, content mygo.Content) {
 			mygo.App.WhenReady(func() {
 				mygo.Dialog.Message(mygo.MessageOptions{
 					Title:   "KaliumDrive is already running",
-					Message: "Only one instance of KaliumDrive can run at a time.",
+					Message: "KaliumDrive is already running. Please close the existing instance before starting a new one.",
 					Buttons: []string{"OK"},
 				})
 			})
