@@ -278,8 +278,8 @@ func TestPauseMoveAndRetry(t *testing.T) {
 	waitText(t, tt, "Position 1 of 2 in the queue")
 	music, _ := tt.Find("Music")
 	docs, _ := tt.Find("Docs")
-	if music.Y > docs.Y {
-		t.Fatal("the folders are not in the order of the queue")
+	if docs.Y > music.Y {
+		t.Fatal("the folders are not in alphabetical order")
 	}
 	click(t, tt, "Settings")
 	// Docs is second in the queue: it can only move up, Music only down.
@@ -290,7 +290,8 @@ func TestPauseMoveAndRetry(t *testing.T) {
 	f.job("m2", "running", "busy")
 	click(t, tt, "Activity")
 	click(t, tt, "Retry now")
-	click(t, tt, "Stop")
+	// Docs (offline) also shows Stop above Music; target Music's Stop below its name.
+	clickAfter(t, tt, "Music", "Stop")
 	waitFor(t, tt, "both calls", func() bool { return len(f.log()) == 3 })
 	wantCalls(t, f, "moveSync m1 -1", "syncFolder m1", "setPaused m2 true")
 }

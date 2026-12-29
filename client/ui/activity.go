@@ -81,18 +81,11 @@ func activityPanel(m *model) {
 		}, func() {
 			// One row per sync folder: the running ones first, then the waiting ones in their order.
 			folders := func() []client.Mapping {
-				q := m.queue.Get()
-				rank := func(f client.Mapping) int {
-					if q.Jobs[f.ID].State == "running" {
-						return -1
-					}
-					if i := slices.Index(q.Waiting, f.ID); i >= 0 {
-						return i
-					}
-					return len(q.Waiting)
-				}
+				accounts := m.accounts.Get()
 				out := slices.Clone(m.mappings.Get())
-				slices.SortStableFunc(out, func(a, b client.Mapping) int { return rank(a) - rank(b) })
+				slices.SortStableFunc(out, func(a, b client.Mapping) int {
+					return strings.Compare(folderName(accounts, a), folderName(accounts, b))
+				})
 				return out
 			}
 			mygoui.List(folders, func(f client.Mapping) string { return f.ID }, func(f client.Mapping, _ mygoui.ListRow) {
@@ -232,9 +225,9 @@ func mappingRow(m *model, f client.Mapping) {
 			})
 			folderButtons(m, f)
 			removeFolderButton(m, f)
-			// A plain ... button (no arrow), left aligned like the About tab's button, opens
-			// the same menu as a right-click on the row.
-			mygoui.Button("⋮").Style(smallButton).PopoverMenu(folderMenu(m, f))
+			// A plain ... button (no arrow), left aligned like the About tab's button; a left
+			// click opens the menu, as does a right-click on the row.
+			mygoui.Button("⋮").Style(smallButton).Menu(folderMenu(m, f))
 		})
 		mygoui.Row().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 	})
