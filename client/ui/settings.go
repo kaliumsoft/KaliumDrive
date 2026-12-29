@@ -480,15 +480,16 @@ func mappingsForAccount(all []client.Mapping, accountID string) []client.Mapping
 }
 
 func mappingSettingsRow(m *model, f client.Mapping) {
-	mygoui.Column().Style(style.Width(style.Fill), style.Gap(4), style.PaddingY(5)).Children(func() {
+	row := mygoui.Column().Style(style.Width(style.Fill), style.Gap(4), style.PaddingY(5))
+	// The same menu opens from the row's left menu button and from a right-click on the row.
+	row.ContextMenu(folderMenu(m, f))
+	row.Children(func() {
 		mygoui.Text(func() string { return folderName(m.accounts.Get(), f) }).Style(style.FontWeight(style.Bold))
 		mygoui.Text(f.Local).Style(style.FontSize(10), style.TextColor(style.Palette.TextMuted))
 		jobMessage(m, f, 10)
-		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			jobButton(m, f)
-			folderButtons(m, f)
+		mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(4), style.Align(style.Start), style.Wrap(true)).Children(func() {
+			mygoui.MenuButton("⋮", folderMenu(m, f)).Style(smallButton)
 			moveButtons(m, f)
-			removeFolderButton(m, f)
 		})
 		mygoui.Row().Style(style.Width(style.Fill), style.Height(1), style.Background(style.Palette.Border))
 	})

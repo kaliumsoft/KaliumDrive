@@ -123,6 +123,29 @@ func clickAfter(t *testing.T, tt *mygoui.Tester, above, name string) {
 	t.Fatalf("no %q below %q", name, above)
 }
 
+// rowAction right-clicks the sync folder row named folder and clicks the menu item item.
+// The per-folder actions (stop, edit, choose folders, exclusions, remove) now live in that menu.
+func rowAction(t *testing.T, tt *mygoui.Tester, folder, item string) {
+	t.Helper()
+	waitText(t, tt, folder)
+	if err := tt.RightClick(folder); err != nil {
+		t.Fatal(err)
+	}
+	waitText(t, tt, item)
+	if err := tt.Click(item); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rowDisabled reports whether the menu item item of the folder row named folder is disabled
+// with a tooltip containing why.
+func rowDisabled(tt *mygoui.Tester, folder, item, why string) bool {
+	if err := tt.RightClick(folder); err != nil {
+		return false
+	}
+	return disabledWith(tt, item, why)
+}
+
 func TestChooseFolders(t *testing.T) {
 	for _, trash := range []bool{false, true} {
 		t.Run(fmt.Sprint("trash ", trash), func(t *testing.T) {
