@@ -163,13 +163,12 @@ func mappingRow(m *model, f client.Mapping) {
 		mygoui.Row().Style(style.Direction(style.Horizontal), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 			mygoui.Row().Style(style.Direction(style.Horizontal), style.Gap(6), style.Align(style.Center)).Children(func() {
 				mygoui.Show(func() bool { return folderStatusIcon(m, f) != "" }, func() {
-					mygoui.Text(folderStatusIcon(m, f)).Style(style.FontSize(14))
+					mygoui.Text(func() string { return folderStatusIcon(m, f) }).Style(style.FontSize(14))
 				})
 				mygoui.Text(func() string { return folderName(m.accounts.Get(), f) }).Style(style.FontWeight(style.Bold))
-				sw := stateWord(m, f)
-				if sw != "" {
-					mygoui.Badge(func() string { return sw }).Style(style.FontSize(10))
-				}
+				mygoui.Show(func() bool { return stateWord(m, f) != "" }, func() {
+					mygoui.Badge(func() string { return stateWord(m, f) }).Style(style.FontSize(10))
+				})
 			})
 			// A plain ... button (no arrow); a left click opens the menu,
 			// as does a right-click on the row.

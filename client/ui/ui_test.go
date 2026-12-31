@@ -350,8 +350,16 @@ func TestProgressFollowsQueue(t *testing.T) {
 			waitFor(t, tt, "Stop", func() bool { return menuItem(tt, "Docs", "Stop") })
 			f.job("m1", "running", "2 of 3")
 			waitText(t, tt, "2 of 3")
+			if tab == "Activity" {
+				waitText(t, tt, "🔄")
+				waitText(t, tt, "Syncing")
+			}
 			f.job("m1", "done", "Up to date")
 			waitText(t, tt, "Up to date")
+			if tab == "Activity" {
+				waitText(t, tt, "✓")
+				waitFor(t, tt, "no sync mark", func() bool { return !tt.HasExactText("🔄") && !tt.HasExactText("Syncing") })
+			}
 			waitFor(t, tt, "Sync now again", func() bool { return menuItem(tt, "Docs", "Sync now") && !menuItem(tt, "Docs", "Stop") })
 		})
 	}
