@@ -82,7 +82,7 @@ func chunkServerFor(ctx context.Context, c *http.Client, a Account, pwd []byte) 
 	switch {
 	case err != nil:
 		return noChunks
-	case strings.HasPrefix(version, "goFileServer "):
+	case strings.HasPrefix(version, "KaliumStorage "), strings.HasPrefix(version, "goFileServer "):
 		return goFileChunks
 	// Older goFileServer calls itself Nextcloud too, but has no theming.
 	case strings.HasPrefix(version, "Reports itself as Nextcloud ") && capabilities.Theming != nil:

@@ -16,6 +16,7 @@ import (
 const (
 	versionPath    = "/api/sync/v1/version"
 	oldVersionPath = "/ocs/v2.php/apps/gofileserver/version" // goFileServer 1.0.3
+	newVersionPath = "/ocs/v2.php/apps/kaliumstorage/version"
 )
 
 // versionAccount saves an account for server. Saving checks the server over WebDAV, which is faked here.
@@ -70,20 +71,23 @@ func TestServerVersions(t *testing.T) {
 	cases := []struct {
 		name, prefix    string
 		api             reply // the new address; missing when not set
-		version, status reply // version is the OCS address
+		version, status reply // version is the old OCS address
+		renamed         reply // the KaliumStorage OCS address; missing when not set
 		noPassword      bool
 		want, wantError string
 		asked           string // the requests in order, checked when set
 	}{
 		{name: "new goFileServer", api: reply{200, `{"product":"goFileServer","version":"1.1.0"}`}, version: missing, status: nextcloud, want: "goFileServer 1.1.0", asked: "api"},
 		{name: "new goFileServer, path prefix", prefix: "/files/cloud", api: reply{200, `{"product":"goFileServer","version":"1.1.0"}`}, version: missing, status: nextcloud, want: "goFileServer 1.1.0", asked: "api"},
+		{name: "KaliumStorage", api: reply{200, `{"product":"KaliumStorage","version":"2.0.0"}`}, version: missing, status: nextcloud, want: "KaliumStorage 2.0.0", asked: "api"},
+		{name: "KaliumStorage, OCS only", version: missing, renamed: ocs(`{"product":"KaliumStorage","version":"2.0.0"}`), status: nextcloud, want: "KaliumStorage 2.0.0", asked: "api ocs new"},
 		{name: "goFileServer 1.0.3", version: ocs(`{"product":"goFileServer","version":"1.0.3"}`), status: nextcloud, want: "goFileServer 1.0.3", asked: "api ocs"},
 		{name: "new address without version", api: reply{200, `{}`}, version: ocs(`{"product":"goFileServer","version":"1.0.3"}`), status: nextcloud, want: "goFileServer 1.0.3", asked: "api ocs"},
-		{name: "Nextcloud", version: missing, status: nextcloud, want: reported, asked: "api ocs status"},
+		{name: "Nextcloud", version: missing, status: nextcloud, want: reported, asked: "api ocs new status"},
 		{name: "200 without version", version: ocs(`{}`), status: nextcloud, want: reported},
 		{name: "refused password", version: reply{401, ""}, status: nextcloud, want: reported},
 		{name: "path prefix", prefix: "/files/cloud", version: ocs(`{"product":"goFileServer","version":"1.2.3"}`), status: missing, want: "goFileServer 1.2.3"},
-		{name: "path prefix, status.php", prefix: "/cloud", version: missing, status: nextcloud, want: reported, asked: "api ocs status"},
+		{name: "path prefix, status.php", prefix: "/cloud", version: missing, status: nextcloud, want: reported, asked: "api ocs new status"},
 		{name: "no password", version: ocs(`{"product":"goFileServer","version":"1.2.3"}`), status: nextcloud, noPassword: true, want: reported, asked: "status"},
 		{name: "redirect", version: redirect, status: redirect, wantError: silent},
 		{name: "junk", version: reply{200, "<html>"}, status: reply{200, `{"productname":`}, wantError: silent},
@@ -101,7 +105,7 @@ func TestServerVersions(t *testing.T) {
 			var answer reply
 			var kind string
 			switch r.URL.Path {
-			case c.prefix + versionPath, c.prefix + oldVersionPath:
+			case c.prefix + versionPath, c.prefix + oldVersionPath, c.prefix + newVersionPath:
 				user, password, _ := r.BasicAuth()
 				if c.noPassword || user == "" || password != "secret" || r.Header.Get("OCS-APIRequest") != "true" || r.Method != "GET" {
 					t.Errorf("%s: version request: %s %v", c.name, r.Method, r.Header)
@@ -109,6 +113,9 @@ func TestServerVersions(t *testing.T) {
 				kind, answer = "api", cmp.Or(c.api, missing)
 				if r.URL.Path == c.prefix+oldVersionPath {
 					kind, answer = "ocs", c.version
+				}
+				if r.URL.Path == c.prefix+newVersionPath {
+					kind, answer = "new", cmp.Or(c.renamed, missing)
 				}
 			case c.prefix + "/status.php":
 				if r.Header.Get("Authorization") != "" || r.Header.Get("Cookie") != "" || r.URL.User != nil {

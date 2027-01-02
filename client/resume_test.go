@@ -399,6 +399,17 @@ func TestChunkedUploadOfAFileThatChanges(t *testing.T) {
 	}
 }
 
+func TestChunksOnKaliumStorage(t *testing.T) {
+	c := newChunks(t)
+	c.version = `{"product":"KaliumStorage","version":"2.0.0"}`
+	c.write("big", big)
+	c.mustSync()
+	c.wantServer(big)
+	if len(c.log) == 0 || c.singlePuts() != 0 {
+		t.Fatal(c.log, c.dav.log)
+	}
+}
+
 // Without a guarded last step the file goes with one PUT, as before.
 func TestSinglePutWhereChunksAreNotSafe(t *testing.T) {
 	for name, server := range map[string]struct {
