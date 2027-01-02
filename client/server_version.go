@@ -47,7 +47,7 @@ func (Service) ServerVersions() ([]ServerVersion, error) {
 	return out, nil
 }
 
-// serverVersion asks goFileServer's version endpoints and, when a server has neither, status.php.
+// serverVersion asks KaliumStorage's (formerly goFileServer) version endpoints and, when a server has neither, status.php.
 func serverVersion(account Account) (string, error) {
 	server, err := url.Parse(account.Server)
 	if err != nil {
@@ -62,8 +62,9 @@ func serverVersion(account Account) (string, error) {
 		return http.NewRequestWithContext(ctx, http.MethodGet, server.JoinPath(path).String(), nil)
 	}
 	if credentialErr == nil {
-		// The second address is the only one goFileServer 1.0.3 has.
-		for _, path := range []string{"api/sync/v1/version", "ocs/v2.php/apps/gofileserver/version"} {
+		// The second address is the only one goFileServer 1.0.3 has. The new name's OCS address is
+		// last, so that old servers get no extra request.
+		for _, path := range []string{"api/sync/v1/version", "ocs/v2.php/apps/gofileserver/version", "ocs/v2.php/apps/kaliumstorage/version"} {
 			req, err := request(path)
 			if err != nil {
 				return "", err

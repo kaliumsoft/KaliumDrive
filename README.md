@@ -2,7 +2,8 @@
 
 [Website](https://kaliumsoft.dev/kaliumdrive/) · [Downloads](https://github.com/kaliumsoft/KaliumDrive/releases/latest)
 
-Desktop and CLI client for [GoFileServer](https://github.com/kaliumsoft/goFileServer).
+Desktop and CLI client for [KaliumStorage](https://github.com/kaliumsoft/KaliumStorage)
+(formerly goFileServer).
 It also works with [Nextcloud](https://nextcloud.com/) and
 [ownCloud](https://owncloud.com/) servers. It is built in Go with
 [MyGo](https://github.com/egoist/mygo). The UI uses MyGo's
@@ -101,7 +102,7 @@ continuing in Windows setup, extracting a portable ZIP or replacing the Mac
 app from the mounted DMG. Restart after installation.
 
 About also shows the build details and each server's version. For servers
-without goFileServer's version endpoint it uses `status.php`.
+without KaliumStorage's version endpoint it uses `status.php`.
 
 In the desktop queue, different servers run in parallel by default. Turn
 this off in Sync settings to run one folder at a time. Running jobs finish
@@ -111,7 +112,7 @@ changes stay in place. Pause a folder to prevent future automatic runs.
 Within a folder, small files (up to 8 MiB) are downloaded four at a time,
 larger ones one after another.
 A stopped or failed transfer of a large file continues where it was: downloads over 8 MiB, and uploads over 20 MiB to
-goFileServer or, for files that already exist there, to Nextcloud.
+KaliumStorage or, for files that already exist there, to Nextcloud.
 
 Listing progress uses the previous completed remote listing as an estimate.
 The first scan shows files found. Counts exclude ignored files and folders.

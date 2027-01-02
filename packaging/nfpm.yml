@@ -3,7 +3,7 @@ arch: ${ARCH}
 platform: linux
 version: ${VERSION}
 maintainer: Kalium Software <info@kaliumsoft.dev>
-description: Desktop and command-line folder synchronization for goFileServer, Nextcloud and ownCloud.
+description: Desktop and command-line folder synchronization for KaliumStorage, Nextcloud and ownCloud.
 homepage: https://kaliumsoft.dev/kaliumdrive/
 license: AGPL-3.0
 scripts:
